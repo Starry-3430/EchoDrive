@@ -11,3 +11,8 @@ __diag/
 tests/*.exe
 tests/*.out
 .DS_Store
+
+# editor / IDE local settings
+.vscode/
+.idea/
+*.code-workspace
