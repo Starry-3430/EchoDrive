@@ -1,0 +1,224 @@
+# EchoDrive
+
+把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
+
+当前进度：**阶段 A（System Test）代码就绪，待编译与真机验证**。Samba 移植尚未开始，且不应在阶段 A 通过前开始。
+
+---
+
+## 1. 这一阶段在验证什么
+
+阶段 A 只回答一个问题：**iOS 12.5.8 上，文件系统、TCP、系统信息这三类接口到底能不能用，边界在哪。**
+
+验证通过之前，任何关于 Samba 4.x 的移植都属于猜测。所以这里的每个测试项都对应一个具体 syscall 和一条可观察的 PASS 行。
+
+---
+
+## 2. 目录结构
+
+```
+EchoDrive/
+├── Makefile                 Theos 构建入口（只在 Ubuntu 上跑）
+├── include/
+│   ├── echodrive.h          公共类型、状态码、版本
+│   ├── ed_path.h            纯字符串路径逻辑（可移植）
+│   ├── ed_log.h             分级日志
+│   ├── ed_fs.h              文件系统层
+│   ├── ed_net.h             TCP 层
+│   └── ed_sys.h             系统信息层
+├── daemon/
+│   ├── main.c               System Test 运行器 + --serve 回显服务
+│   ├── path.c               路径归一化 / 拼接 / 根目录约束
+│   ├── fs.c                 statfs、lstat、readdir、resolve_under
+│   ├── net.c                socket / bind / listen / accept / send / recv
+│   ├── sysinfo.c            uname、sysctlbyname、getrusage、getpwuid_r
+│   └── logger.c             日志
+├── tests/
+│   ├── host_headers.c       全部公共头文件的编译门禁
+│   ├── host_path_test.c     纯逻辑单元测试（41 项）
+│   └── run_host_tests.ps1   Windows 上的编译+运行脚本
+└── scripts/
+    ├── build.sh             make + ldid 签名
+    ├── deploy.sh            scp 到 iPad 并执行
+    └── echo_client.py       阶段 B 的客户端验证
+```
+
+`config/`、`packaging/` 故意还没建：阶段 A 不需要配置文件和 deb 打包，空目录只会制造"已经做了一半"的错觉。
+
+---
+
+## 3. 为什么这样分层
+
+三层，按"能不能在 Windows 上验证"切分：
+
+| 层 | 文件 | 依赖 | 能否在 Windows 上编译 |
+|---|---|---|---|
+| 纯逻辑 | `path.c` | `string.h` `stdlib.h` | **能**，`tests/run_host_tests.ps1` |
+| 平台 | `fs.c` `net.c` `sysinfo.c` | Darwin syscall | 不能，只能在 Ubuntu 交叉编译 |
+| 编排 | `main.c` `logger.c` | POSIX | 不能 |
+
+这样做的收益很直接：路径穿越是整个项目最危险、也最容易写错的一段逻辑（`../`、绝对路径、符号链接逃逸），它现在可以在**没有 iPad、没有 Theos** 的情况下被单元测试反复验证。
+
+同时这些模块是给未来的 Daemon 复用的，不是一次性测试代码：`main.c` 只是调用方。
+
+---
+
+## 4. 在 Ubuntu 上构建
+
+> 环境：Ubuntu VM，`THEOS=/home/starry/theos`，已导出到 `~/.bashrc`。
+
+```bash
+cd ~/EchoDrive          # 或你放代码的位置
+./scripts/build.sh
+```
+
+脚本做三件事：`make` → 在 `.theos/obj` 下定位产物 → `ldid -S` 签名，最后打印 `file` 结果。
+
+期望看到 `Mach-O 64-bit arm64 executable`。若出现 `arm64e`，说明 `ARCHS` 被改过，**必须回退**：A7 不支持 arm64e。
+
+不想用脚本时：
+
+```bash
+make
+find .theos -name echodrive-systest -perm -u+x
+$THEOS/bin/ldid -S <那个文件>
+```
+
+---
+
+## 5. 部署与运行
+
+```bash
+export IPAD_HOST=192.168.1.115      # 换成设备实际地址
+IPAD_USER=mobile ./scripts/deploy.sh
+```
+
+默认以 `mobile` 身份运行，因为未来 Daemon 也应以这个权限运行；`IPAD_USER=root` 只用于对比两者对存储目录的实际访问差异。
+
+其他可用参数：
+
+```bash
+IPAD_PORT=22 IPAD_DEST=/var/mobile/Media/EchoDrive/.system/bin \
+  IPAD_HOST=... ./scripts/deploy.sh -- --root /var/mobile/Media/EchoDrive/Public --verbose
+```
+
+不带 `--root` 时，测试在 `$TMPDIR/echodrive-systest.XXXXXX` 下跑并在结束时删除，不会碰你的数据目录。
+
+---
+
+## 6. 阶段 A 覆盖矩阵
+
+| 交接文档要求 | 实现位置 | 对应检查 |
+|---|---|---|
+| 创建文件 | `ed_fs_write_file` (O_CREAT) | `create + write + fsync` |
+| 写入文件 | 同上 | 同上 |
+| 读取文件 | `ed_fs_read_file` | `read back matches what was written` |
+| 修改文件 | append / O_TRUNC | `appended data present at the end`、`overwrite replaced the old content` |
+| 删除文件 | `ed_fs_remove` → `unlink` | `delete the file`、`deleted file really is gone` |
+| 创建目录 | `ed_fs_mkdir_p` | `mkdir -p (nested)` |
+| 遍历目录 | `ed_fs_list` → `readdir` | `parent lists the subdirectory 'b'`、`leaf lists 'hello.txt' as a file` |
+| 获取文件大小 | `ed_fs_stat` → `lstat` | `file size matches payload` |
+| 磁盘剩余空间 | `ed_fs_disk_space` → `statfs` | `volume reports a positive size`、`available space <= total space` |
+| 创建 TCP socket | `ed_net_listen` → `socket` | `socket + bind + listen` |
+| 绑定监听地址 | 同上 → `bind` | 同上 + `bound to the loopback address` |
+| 监听端口 | 同上 → `listen` | 同上 + `kernel assigned an ephemeral port` |
+| 接受连接 | `ed_net_accept` → `poll`+`accept` | `accept(2)`、`second accept` |
+| 接收数据 | `ed_net_recv_exact` | `server received 4 KiB intact` |
+| 发送数据 | `ed_net_send_all` | `server sends 4 KiB back`、`client received 4 KiB` |
+| 正确关闭连接 | `ed_net_close` | `client close`、`server notices the client close` |
+| 系统版本 | `ed_sys_uname` / `kern.osversion` | `uname(2)`、`kern.osversion readable` |
+| 设备信息 | `ed_sys_device` → `sysctlbyname` | `hw.machine readable`、`hw.memsize > 0`、`hw.ncpu >= 1` |
+| 进程信息 | `ed_sys_process` | `process info`、`pid > 0` |
+| 运行用户 | `getuid` / `getpwuid_r` | `reported uid == getuid()`、`user name resolved` |
+| 当前时间 | `ed_sys_time` | `wall clock formatting`、`timestamp looks like ISO 8601` |
+| 路径穿越防护 | `ed_fs_resolve_under` | `rejects ../ escape`、`rejects an absolute path`、`rejects a symlink escape` |
+
+退出码等于失败项数，`0` 才代表阶段 A 通过。最后一行会打印 `RESULT: N checks, M failed`。
+
+---
+
+## 7. 阶段 B：网络服务验证
+
+iPad 上起一个最小 TCP 服务端：
+
+```bash
+./echodrive-systest --serve --bind 0.0.0.0 --port 48080
+```
+
+协议是行式的，便于抓包和手工测试：客户端发一行，服务端回 `ED-ECHO <长度> <原文>`。
+
+在 Windows / Ubuntu 上验证：
+
+```bash
+python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
+```
+
+客户端覆盖：首次连接、连续多次连接、异常断开（RST）、4 KiB 单行。
+
+> **只用于局域网测试。** 这个端口没有任何认证，绝不能在路由器上做端口转发。
+
+---
+
+## 8. iOS 12 兼容性取舍
+
+| 决定 | 原因 |
+|---|---|
+| `statfs` 而不是 `statvfs` | `sys/mount.h` 的 `statfs` 在 Darwin 上长期稳定，`statvfs` 虽存在但历史包袱多 |
+| 只用 `sysctlbyname` 的稳定键 | `kinfo_proc` / `libproc` 的布局随内核版本变化，SDK 16.5 的头文件不保证与 18.7 内核一致 |
+| 不用 `clock_gettime` | `gettimeofday` 在 iOS 12 上足够，且行为确定 |
+| `SO_NOSIGPIPE` + 全局忽略 `SIGPIPE` | 客户端异常断连不能把服务端信号杀掉 |
+| 只用 C99 / libc | 不引入任何第三方库，避免第一块多米诺骨牌 |
+| `-std=gnu99` | Theos 默认标准在新旧 clang 间不一致，显式固定 |
+
+`TARGET := iphone:clang:16.5:12.0` 里的 16.5 是 SDK，12.0 是部署目标。**SDK 新不代表 API 能在 iOS 12 用**，所以上面的取舍都是按最低部署版本写的。
+
+---
+
+## 9. 已经实现的防护
+
+对应交接文档第七节：
+
+- **路径穿越**：客户端路径只接受相对路径，`ed_path_join` 拒绝绝对路径，`ed_path_is_under` 按目录段边界比较（`/srv/backup2` 不算在 `/srv/backup` 内）。
+- **符号链接逃逸**：`resolve_under` 用 `realpath` 解析后再校验，`root/evil -> /etc/passwd` 会被拒；写文件用 `O_NOFOLLOW`，不会顺着链接写到外面。
+- **不递归删除**：`ed_fs_remove` 只删单个文件或空目录，代码里根本没有 `rm -rf` 式入口。
+- **日志不落密码**：日志 API 只接受格式化字符串，调用侧约定不传凭据（阶段 A/B 没有任何凭据）。
+- **默认只监听本机回环**：自检用 `127.0.0.1`；`--serve` 默认 `0.0.0.0` 但会打印警告，且需要显式启动。
+- **不以 root 为前提**：测试默认以 `mobile` 运行，非特权端口（48080）。
+
+---
+
+## 10. 尚未验证的部分
+
+诚实清单，别把这份代码当成"已经跑通"：
+
+| 项目 | 状态 |
+|---|---|
+| 全部公共头文件可独立编译 | **已验证**：`tests/host_headers.c`，gcc 15.2 / Windows |
+| 路径逻辑单元测试 | **已验证**：41 项全部通过，`pwsh -File tests/run_host_tests.ps1` |
+| 在 Ubuntu 上交叉编译 | **未验证**（本次会话无法访问 VM） |
+| iOS 12 真机运行 | **未验证** |
+| `fs.c` / `net.c` / `sysinfo.c` 编译 | **未验证**：依赖 Darwin 头文件，只能在 VM 里过 |
+| Theos 变量名（`_CFLAGS` / `_INSTALL_PATH`） | 按标准 tool.mk 约定写的，若你的 Theos 版本不认，`make` 阶段会暴露，改 Makefile 即可 |
+| Samba 4.x | 未开始，且不在本阶段范围 |
+
+因此第一次 `./scripts/build.sh` 仍可能报出 Darwin 侧的编译错误。这属于预期：头文件和纯逻辑已经过了真实编译，剩下的只有平台层。把报错贴回来即可。
+
+---
+
+## 11. 下一步
+
+1. 在 Ubuntu 上 `./scripts/build.sh`，让编译通过。
+2. `IPAD_HOST=... ./scripts/deploy.sh`，拿到第一份真机 `RESULT` 行。
+3. 阶段 B 用 `echo_client.py` 从 Windows 打一遍。
+4. 全绿之后，再开阶段 C 讨论 Samba 版本与依赖——那时才有依据。
+
+---
+
+## 12. 开发环境备忘
+
+- 代码编辑可以在 Windows 上做，**编译必须在 Linux**：Theos 只支持 Linux / macOS 宿主。
+- 工作区 `E:\Projects\EchoDrive` 是 **exFAT**：不支持硬链接、不保留可执行位、大小写不敏感。因此：
+  - 从 Windows 拷回 VM 后需要 `chmod +x scripts/*.sh`
+  - 所有文本文件必须保持 LF（`.gitattributes` 已强制）
+  - 建议后续把仓库放到 NTFS 分区，避免上面的坑
+- Theos 的 `make` 依赖 mtime，VMware 共享目录（hgfs）上增量编译不可靠，用 git 同步或 scp 更稳。

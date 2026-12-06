@@ -1,0 +1,14 @@
+# Line endings are load bearing here: a CRLF Makefile makes GNU make fail
+# with "missing separator", and a CRLF shell script fails with a bad
+# interpreter. Everything textual in this repository stays LF.
+* text=auto eol=lf
+
+*.c               text eol=lf
+*.h               text eol=lf
+*.sh              text eol=lf
+*.py              text eol=lf
+Makefile          text eol=lf
+
+*.png             binary
+*.jpg             binary
+*.bin             binary

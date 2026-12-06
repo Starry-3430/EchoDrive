@@ -1,0 +1,13 @@
+# Theos build output
+.theos/
+build/
+packages/
+
+# local clutter
+*.o
+*.d
+*.log
+__diag/
+tests/*.exe
+tests/*.out
+.DS_Store
