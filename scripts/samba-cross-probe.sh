@@ -164,6 +164,16 @@ export CC="$WRAPPER"
 # implements cross-answers; force the plain path.
 export WAF_NO_PREFORK=1
 
+# Samba's use_hostcc support has bit-rotted: asn1_compile and compile_et would
+# be compiled for arm64 and cannot run on the x86_64 host. Use the native
+# copies from scripts/samba-host-tools.sh and tell configure not to bundle.
+HOSTBIN="$PROBE_DIR/hostbin"
+[ -x "$HOSTBIN/asn1_compile" ] && [ -x "$HOSTBIN/compile_et" ] || \
+    die "host tools missing in $HOSTBIN; run scripts/samba-host-tools.sh first"
+export PATH="$HOSTBIN:$PATH"
+export ASN1_COMPILE="$HOSTBIN/asn1_compile"
+export COMPILE_ET="$HOSTBIN/compile_et"
+
 # The release tarball's configure is a shell wrapper which invokes waf via
 # $PYTHON; it is not a python script. Follow its shebang, like samba-probe.sh.
 if head -n1 ./configure 2>/dev/null | grep -q python; then
@@ -177,6 +187,7 @@ if "${CONFIG[@]}" \
         $SAMBA_MINIMAL_CONFIG_ARGS \
         --cross-compile \
         --cross-answers="$ANSWERS" \
+        --bundled-libraries='!asn1_compile,!compile_et' \
         > "$LOG" 2>&1; then
     say "  CROSS CONFIGURE: OK"
 else

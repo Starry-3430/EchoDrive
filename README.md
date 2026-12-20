@@ -4,7 +4,7 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A（73/73）与阶段 B（局域网回显服务）均已真机通过；阶段 C0 探针确认旧版 waf 与宿主 Python 3.14 不兼容，需要 ≤3.11 的 Python**。Samba 移植尚未开始。
+当前进度：**阶段 A（73/73）与阶段 B 均已真机通过；阶段 C 已选定 Samba 4.10.18，交叉编译链路打通（host 工具 + configure + libtalloc，arm64 Mach-O），下一步构建 smbd**。
 
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
@@ -259,3 +259,6 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C1 第四轮 answers**：补 17 条：iface 用 `getifaddrs`（AIX/IFCONF 不适用）；`NSIG` 为 `"32"`（XNU `__DARWIN_NSIG`）；lmdb 64 位检查 OK（`sizeof(size_t)==8`）；BSD statfs `f_iosize` OK；iconv 非法序列返回 `EILSEQ` OK；Linux 专有的 change notify / oplocks / share modes 为 NO；4 个 iconv 字符集转换 OK；`setreuid`/`seteuid` OK，`setresuid` NO（Darwin 未声明）。
 - **C1 第五轮 answers**：补 6 条：`fcntl` 锁 OK（Darwin 支持 64 位锁范围；缺它 configure summary 会报 `No locking available`）、`time_t` 最大值 OK（`gmtime(67768036191676799)` 边界）、`realpath(path, NULL)` OK、`ftruncate` 扩展 OK、`getcwd(NULL,0)` OK（Apple Libc 会自动分配）、`clnt_create()` OK。
 - **下一步**：用模板覆盖答案文件后重跑 `samba-cross-probe.sh`。
+- **C1 宿主工具**：`use_hostcc` 在 Samba 4.10 已失效（samba-technical 2019-10 确认），`asn1_compile`/`compile_et` 会被编成 arm64。采用嵌入式厂商的 workaround：在原生 x86_64 树里构建这两个工具，交叉 configure 加 `--bundled-libraries='!asn1_compile,!compile_et'` 并把它们放进 PATH。新增 `scripts/samba-host-tools.sh`。原生构建还需修一处 glibc 2.35+ 冲突：`lib/replace/replace.c` 里 `memset_explicit(dest, destsz, ch, count)` 多了一个参数（C23 签名为 `(void *, int, size_t)`），脚本会就地修正。
+- **C1 结果（2026-12-20）**：交叉 configure 成功（1m27s），`waf build --targets=talloc` 成功，产出 `bin/default/lib/talloc/libtalloc.dylib`，`Mach-O 64-bit arm64 dynamically linked shared library`。
+- **下一步**：构建 `smbd,nmbd`，然后 C2（传入 iPad、最小 smb.conf、SMB2 测试）。
