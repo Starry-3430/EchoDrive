@@ -4,7 +4,16 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A（System Test）代码就绪，待编译与真机验证**。Samba 移植尚未开始，且不应在阶段 A 通过前开始。
+当前进度：**阶段 A 已在真机通过（73/73 项），下一步是阶段 B（网络服务验证）**。Samba 移植尚未开始，且不应在阶段 B 通过前开始。
+
+真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
+
+- 内核/机器：Darwin 18.7.0，arm64，`uname` 正常
+- 硬件：2 CPU，0.95 GiB RAM
+- 存储：约 119.21 GiB 的卷，可用 108.25 GiB
+- 文件系统：`lstat` / `readdir` / `rename` / `statfs` / `realpath` 全部正常
+- 回环 TCP：bind / listen / accept / send / recv / close 全部正常
+- 输出：`RESULT: 73 checks, 0 failed`
 
 ---
 
@@ -191,28 +200,28 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 
 ## 10. 尚未验证的部分
 
-诚实清单，别把这份代码当成"已经跑通"：
+阶段 A 已完成验证，以下是当前状态：
 
 | 项目 | 状态 |
 |---|---|
 | 全部公共头文件可独立编译 | **已验证**：`tests/host_headers.c`，gcc 15.2 / Windows |
 | 路径逻辑单元测试 | **已验证**：41 项全部通过，`pwsh -File tests/run_host_tests.ps1` |
-| 在 Ubuntu 上交叉编译 | **未验证**（本次会话无法访问 VM） |
-| iOS 12 真机运行 | **未验证** |
-| `fs.c` / `net.c` / `sysinfo.c` 编译 | **未验证**：依赖 Darwin 头文件，只能在 VM 里过 |
-| Theos 变量名（`_CFLAGS` / `_INSTALL_PATH`） | 按标准 tool.mk 约定写的，若你的 Theos 版本不认，`make` 阶段会暴露，改 Makefile 即可 |
+| 在 Ubuntu 上交叉编译 | **已验证**：Theos + clang 13，产出 arm64 Mach-O |
+| iOS 12 真机运行 | **已验证**：iPad4,1，`RESULT: 73 checks, 0 failed` |
+| `fs.c` / `net.c` / `sysinfo.c` 编译 | **已验证**：`fs.c` 需要 `<stdio.h>` 才能拿到 `rename()` 声明，已修 |
+| Theos 变量名（`_CFLAGS` / `_INSTALL_PATH`） | **已验证**：当前 Theos 版本接受 |
+| `scripts/*.sh` 可执行位 | **已修复**：exFAT 上提交时丢了权限位，index 内已改为 `100755` |
 | Samba 4.x | 未开始，且不在本阶段范围 |
 
-因此第一次 `./scripts/build.sh` 仍可能报出 Darwin 侧的编译错误。这属于预期：头文件和纯逻辑已经过了真实编译，剩下的只有平台层。把报错贴回来即可。
+阶段 A 已经过 Ubuntu 交叉编译与 iPad 真机运行。构建过程中暴露并修复的两个问题（`fs.c` 缺 `<stdio.h>`、`build.sh` 对 `ldid` 路径的假设）都已进入 git 历史。仍未验证的是阶段 B 的持续服务行为，以及阶段 C 的 Samba 相关一切。
 
 ---
 
 ## 11. 下一步
 
-1. 在 Ubuntu 上 `./scripts/build.sh`，让编译通过。
-2. `IPAD_HOST=... ./scripts/deploy.sh`，拿到第一份真机 `RESULT` 行。
-3. 阶段 B 用 `echo_client.py` 从 Windows 打一遍。
-4. 全绿之后，再开阶段 C 讨论 Samba 版本与依赖——那时才有依据。
+1. 阶段 B：iPad 上 `echodrive-systest --serve --port 48080`，Windows 上 `python scripts/echo_client.py <ipad-ip> 48080 --rounds 5`。
+2. 验证服务停止（Ctrl-C）与重启后仍可连接。
+3. 阶段 B 全绿之后，再开阶段 C 讨论 Samba 版本与依赖——那时才有依据。
 
 ---
 
