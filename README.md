@@ -262,3 +262,5 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C1 宿主工具**：`use_hostcc` 在 Samba 4.10 已失效（samba-technical 2019-10 确认），`asn1_compile`/`compile_et` 会被编成 arm64。采用嵌入式厂商的 workaround：在原生 x86_64 树里构建这两个工具，交叉 configure 加 `--bundled-libraries='!asn1_compile,!compile_et'` 并把它们放进 PATH。新增 `scripts/samba-host-tools.sh`。原生构建还需修一处 glibc 2.35+ 冲突：`lib/replace/replace.c` 里 `memset_explicit(dest, destsz, ch, count)` 多了一个参数（C23 签名为 `(void *, int, size_t)`），脚本会就地修正。
 - **C1 结果（2026-12-20）**：交叉 configure 成功（1m27s），`waf build --targets=talloc` 成功，产出 `bin/default/lib/talloc/libtalloc.dylib`，`Mach-O 64-bit arm64 dynamically linked shared library`。
 - **下一步**：构建 `smbd,nmbd`，然后 C2（传入 iPad、最小 smb.conf、SMB2 测试）。
+- **iOS 兼容补丁 0002**：`smbd` 编译到 `lib/util/fault.c` 时 `system()` 被 iOS SDK 标为 unavailable；该调用只用于可选的 panic action，已用 `smb/patches/samba-4.10.18-0002-ios-no-panic-system.patch` 在 iOS 目标上整块编掉（macOS 不受影响）。
+- **目标名**：`waf list` 里 smbd 的最终目标叫 `smbd/smbd`（不是 `smbd`），nmbd 叫 `nmbd`；构建命令用 `--targets=smbd/smbd,nmbd`。

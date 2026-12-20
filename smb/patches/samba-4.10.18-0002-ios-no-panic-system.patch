@@ -1,0 +1,22 @@
+# EchoDrive: iOS has no system(3) (Apple marks it unavailable on iOS).
+# Samba uses it only for the optional "panic action" debug callback, so the
+# whole block is compiled out for iOS targets. macOS (no
+# __IPHONE_OS_VERSION_MIN_REQUIRED) is unaffected.
+--- a/lib/util/fault.c
++++ b/lib/util/fault.c
+@@ -139,6 +139,7 @@
+ 	prctl(PR_SET_PTRACER, getpid(), 0, 0, 0);
+ #endif
+ 
++#if !defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
+ 	if (panic_action && *panic_action) {
+ 		char cmdstring[200];
+ 		if (strlcpy(cmdstring, panic_action, sizeof(cmdstring)) < sizeof(cmdstring)) {
+@@ -157,6 +158,7 @@
+ 					  WEXITSTATUS(result)));
+ 		}
+ 	}
++#endif /* !__IPHONE_OS_VERSION_MIN_REQUIRED */
+ 
+ #ifdef SIGABRT
+ 	CatchSignal(SIGABRT, SIG_DFL);

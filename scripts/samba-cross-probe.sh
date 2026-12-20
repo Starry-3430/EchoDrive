@@ -126,16 +126,23 @@ if [ ! -d "$XSRC" ]; then
 fi
 
 # ---------------------------------------------------------------------
-# Samba bug 13846: waf 2.0.17 drops the exec_args that carry --cross-answers.
-# Apply the upstream workaround once to the build tree.
+# Local patches for the Samba 4.10.18 tree (waf cross-answers bug,
+# iOS-specific API removals, ...). Each is applied once; a reversed dry-run
+# means it is already in place.
 # ---------------------------------------------------------------------
-PATCH="$HERE/../smb/patches/samba-4.10.18-0001-test_exec-exec_args.patch"
-if [ -f "$PATCH" ] && ! grep -q 'class test_exec' "$XSRC/buildtools/wafsamba/samba_waf18.py"; then
-    say ""
-    say "== applying cross-answers workaround (Samba bug 13846) =="
-    command -v patch >/dev/null 2>&1 || die "patch(1) is not installed"
-    patch -p1 -d "$XSRC" -i "$PATCH" || die "workaround patch failed to apply"
-fi
+command -v patch >/dev/null 2>&1 || die "patch(1) is not installed"
+for p in "$HERE"/../smb/patches/samba-4.10.18-*.patch; do
+    [ -f "$p" ] || continue
+    if patch -p1 -d "$XSRC" --dry-run --forward -r - -i "$p" >/dev/null 2>&1; then
+        say ""
+        say "== applying $(basename "$p") =="
+        patch -p1 -d "$XSRC" -r - -i "$p" || die "patch failed: $p"
+    elif patch -p1 -d "$XSRC" --dry-run --reverse -r - -i "$p" >/dev/null 2>&1; then
+        say "  already applied: $(basename "$p")"
+    else
+        die "patch does not apply cleanly: $p"
+    fi
+done
 
 # ---------------------------------------------------------------------
 # 5. cross configure
