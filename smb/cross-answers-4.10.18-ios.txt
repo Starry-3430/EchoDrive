@@ -25,3 +25,29 @@ Checking for C99 vsnprintf: OK
 Checking for HAVE_SHARED_MMAP: OK
 Checking for HAVE_INCOHERENT_MMAP: NO
 Checking for HAVE_SECURE_MKSTEMP: OK
+# Interface discovery, NSIG, lmdb, statfs, iconv and kernel features.
+# Darwin has getifaddrs; AIX/IFCONF methods do not apply.
+Checking for HAVE_IFACE_GETIFADDRS: OK
+Checking for HAVE_IFACE_AIX: NO
+Checking for HAVE_IFACE_IFCONF: NO
+# XNU bsd/sys/signal.h: #define __DARWIN_NSIG 32
+Checking value of NSIG: "32"
+# arm64: sizeof(size_t) == 8
+Checking for a 64-bit host to support lmdb: OK
+# Darwin struct statfs has f_bsize and f_iosize
+Checking for *bsd style statfs with statfs.f_iosize: OK
+# libiconv returns (size_t)-1 with errno == EILSEQ on illegal input
+Checking errno of iconv for illegal multibyte sequence: OK
+# Linux-only fcntl/flock flags; Darwin returns -1 / EINVAL
+Checking for kernel change notify support: NO
+Checking for Linux kernel oplocks: NO
+Checking for kernel share modes: NO
+# libiconv supports all of these encodings
+Checking if can we convert from CP850 to UCS-2LE: OK
+Checking if can we convert from IBM850 to UCS-2LE: OK
+Checking if can we convert from UTF-8 to UCS-2LE: OK
+Checking if can we convert from UTF8 to UCS-2LE: OK
+# Darwin unistd.h declares setreuid and seteuid, not setresuid
+Checking whether setreuid is available: OK
+Checking whether setresuid is available: NO
+Checking whether seteuid is available: OK
