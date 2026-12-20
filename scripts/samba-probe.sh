@@ -31,6 +31,12 @@ PYTHON="${PYTHON:-python3}"
 CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb --without-ldap --without-ads --without-winbind --without-pam --without-ntvfs-fileserver --without-lttng}"
 read -r -a CONFIGURE_ARGS <<< "$CONFIGURE_ARGS_STR"
 
+# Samba 4.10 test snippets predate C23. GCC 14/15 make implicit-int and
+# implicit function declarations errors by default, so old configure tests
+# (the credential checks in source3/lib/util_sec.c) fail to compile. Relax
+# only those diagnostics; the language standard is not touched.
+export CFLAGS="${CFLAGS:--Wno-error=implicit-int -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types}"
+
 say() { printf '%s\n' "$*"; }
 hr()  { printf '%s\n' '============================================================'; }
 
@@ -166,6 +172,10 @@ for ver in $VERSIONS; do
     else
         say "    FAILED - missing dependency or host python issue:"
         tail -n 8 "$clog" | sed 's/^/      /'
+        if [ -f "$src/bin/config.log" ]; then
+            say "    compiler diagnostics from bin/config.log:"
+            grep -iE 'error:|implicit|undefined reference' "$src/bin/config.log" | tail -n 5 | sed 's/^/      /'
+        fi
         if grep -qi 'jansson' "$clog"; then
             say "    -> jansson is optional: --without-json disables it"
         fi
