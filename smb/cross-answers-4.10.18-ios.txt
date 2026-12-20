@@ -6,3 +6,9 @@ Checking uname machine type: "iPad4,1"
 Checking uname release type: "18.7.0"
 Checking uname version type: "Darwin Kernel Version 18.7.0: Fri Aug 19 23:28:24 PDT 2022; root:xnu-4903.272.5~1/RELEASE_ARM64_S5L8960X"
 Checking simple C program: OK
+# LFS: iOS has no getconf; off_t is 8 bytes on arm64 Darwin, so the
+# no-flags check is the correct path and the two flag workarounds are moot.
+Checking getconf LFS_CFLAGS: NO
+Checking for large file support without additional flags: OK
+Checking for -D_FILE_OFFSET_BITS=64: OK
+Checking for -D_LARGE_FILES: OK
