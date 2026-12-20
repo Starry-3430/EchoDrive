@@ -101,6 +101,8 @@ $THEOS/bin/ldid -S <那个文件>
 
 ## 5. 部署与运行
 
+> **完整部署步骤**（从下载源码包、构建 Samba、部署到 iPad，到在 Windows 上传文件）见 [DEPLOY.md](DEPLOY.md)。下面保留的是阶段 A 系统测试二进制的快速部署方式。
+
 ```bash
 export IPAD_HOST=192.168.1.115      # 换成设备实际地址
 IPAD_USER=mobile ./scripts/deploy.sh
