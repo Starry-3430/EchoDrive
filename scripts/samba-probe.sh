@@ -28,7 +28,8 @@ PYTHON="${PYTHON:-python3}"
 
 # Configure switches for the native probe. --without-json skips the jansson
 # dependency (JSON is only needed for AD DC / net JSON printers).
-CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb --without-ldap --without-ads --without-winbind --without-pam --without-ntvfs-fileserver --without-lttng}"
+. "$(cd "$(dirname "$0")" && pwd)/samba-flags.sh"
+CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:-$SAMBA_MINIMAL_CONFIG_ARGS}"
 read -r -a CONFIGURE_ARGS <<< "$CONFIGURE_ARGS_STR"
 
 # Samba 4.10 test snippets predate C23. GCC 14/15 make implicit-int and
