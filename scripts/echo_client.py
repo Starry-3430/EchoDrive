@@ -15,6 +15,7 @@ No third party dependencies, no credentials, TCP only.
 
 import argparse
 import socket
+import struct
 import sys
 import time
 
@@ -78,7 +79,10 @@ def main() -> int:
     print("\n[3] abrupt disconnect")
     try:
         sock = socket.create_connection((args.host, args.port), timeout=args.timeout)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")
+        # struct linger is two ints on POSIX but two unsigned shorts on
+        # Windows; the wrong size makes setsockopt fail with WSAEFAULT.
+        linger = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
         sock.close()
         print("  PASS  closed without reading the reply")
     except OSError as exc:
