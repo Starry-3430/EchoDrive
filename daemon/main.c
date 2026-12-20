@@ -37,7 +37,7 @@
 
 #define DEFAULT_BIND "0.0.0.0"
 #define DEFAULT_PORT 48080
-#define LINE_BUF 1024
+#define LINE_BUF 8192   /* max line accepted by --serve, excluding the newline */
 
 static const char PAYLOAD1[] = "EchoDrive phase A: hello\n";
 static const char PAYLOAD2[] = "second line appended\n";
@@ -458,9 +458,10 @@ static void serve_client(int fd, const char *peer)
             break;
 
         if (len >= sizeof buf - 1) {
-            /* Overlong line without a newline: answer and reset. */
-            reply_line(fd, buf, len);
-            len = 0;
+            /* Longer than the buffer without a newline: protocol error.
+             * Do not answer half a line, the peer could not tell where it ends. */
+            (void)ed_net_send_all(fd, "ED-ERR line too long\n", 21);
+            break;
         }
 
         st = ed_net_recv_some(fd, buf + len, sizeof buf - 1 - len, 1000, &got);

@@ -156,7 +156,7 @@ iPad 上起一个最小 TCP 服务端：
 ./echodrive-systest --serve --bind 0.0.0.0 --port 48080
 ```
 
-协议是行式的，便于抓包和手工测试：客户端发一行，服务端回 `ED-ECHO <长度> <原文>`。
+协议是行式的，便于抓包和手工测试：客户端发一行，服务端回 `ED-ECHO <长度> <原文>`。单行上限 8 KiB（不含换行），超长时回 `ED-ERR line too long` 并断开。
 
 在 Windows / Ubuntu 上验证：
 
