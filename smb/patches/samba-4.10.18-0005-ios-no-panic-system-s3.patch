@@ -1,0 +1,31 @@
+# EchoDrive: iOS has no system(3). The panic action is a debugging callback;
+# compile that block out for iOS targets, like the copy in lib/util/fault.c.
+--- a/source3/lib/util.c
++++ b/source3/lib/util.c
+@@ -817,8 +817,10 @@
+ 
+ void smb_panic_s3(const char *why)
+ {
++#if !defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
+ 	char *cmd;
+ 	int result;
++#endif
+ 
+ 	DEBUG(0,("PANIC (pid %llu): %s\n",
+ 		    (unsigned long long)getpid(), why));
+@@ -831,6 +833,7 @@
+ 	prctl(PR_SET_PTRACER, getpid(), 0, 0, 0);
+ #endif
+ 
++#if !defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
+ 	cmd = lp_panic_action(talloc_tos());
+ 	if (cmd && *cmd) {
+ 		DEBUG(0, ("smb_panic(): calling panic action [%s]\n", cmd));
+@@ -843,6 +846,7 @@
+ 			DEBUG(0, ("smb_panic(): action returned status %d\n",
+ 					  WEXITSTATUS(result)));
+ 	}
++#endif
+ 
+ 	dump_core();
+ }

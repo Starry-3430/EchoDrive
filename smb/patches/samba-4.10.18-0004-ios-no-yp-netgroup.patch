@@ -1,0 +1,19 @@
+# EchoDrive: iOS has no rpcsvc/ypclnt.h / YP client API, but
+# CHECK_FUNCS_IN('yp_get_default_domain') passes with an implicit declaration
+# under clang, which wrongly defines HAVE_NETGROUP and enables NIS/YP code.
+# Skip that check for cross builds (this tree's cross target is arm64 iOS).
+--- a/source3/wscript
++++ b/source3/wscript
+@@ -119,7 +119,11 @@
+     conf.CHECK_FUNCS('lutimes futimes utimensat futimens')
+     conf.CHECK_FUNCS('mlock munlock mlockall munlockall')
+     conf.CHECK_FUNCS('memalign posix_memalign hstrerror')
+-    conf.CHECK_FUNCS_IN('yp_get_default_domain', 'nsl')
++    # iOS has no YP client API; the compile check would accept an implicit
++    # declaration and wrongly define HAVE_NETGROUP, so skip it when cross
++    # compiling (this tree's only cross target is arm64 iOS).
++    if not conf.env.CROSS_COMPILE:
++        conf.CHECK_FUNCS_IN('yp_get_default_domain', 'nsl')
+     conf.CHECK_FUNCS_IN('dn_expand _dn_expand __dn_expand', 'resolv')
+     conf.CHECK_FUNCS_IN('dn_expand', 'inet')
+     conf.CHECK_DECLS('fdatasync', reverse=True)
