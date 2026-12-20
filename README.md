@@ -250,4 +250,5 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **当前默认 configure 参数**：`--without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb`
 - **C0 第五轮**：4.10.18 接着停在 LDAP（`--without-ldap`）。LDAP/ADS/winbind/PAM 都属于域功能，独立文件服务用不到，一并加入默认关闭列表；`--without-ntvfs-fileserver` 与 `--without-lttng` 在 help 中有明确声明。
 - **C0 第六轮**：configure 停在 `setreuid`/`setresuid`/`seteuid`/`setuidx` 全部 `not found`。根因不是库缺失，而是 GCC 15 默认 C23：Samba 4.10 的测试代码（`source3/lib/util_sec.c` 的 K&R 风格 `main()`）编译不过，其中 `USE_SETUIDX` 是 `mandatory=True`，于是 configure 失败。探针改为导出 `CFLAGS=-Wno-error=implicit-int -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types`，只放宽这几个诊断，不改 `-std`。
-- **下一步**：重跑；通过后进入 C1，用 Theos clang 交叉编译 `lib/talloc`。
+- **C0 结论（2026-12-20）**：**4.10.18 原生 configure 通过**（宿主 Python 3.10.22，上述参数，外加 `CFLAGS="-Wno-error=implicit-int -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-pointer-types"` 以适配 GCC 15）。4.11.17 需 GnuTLS 3.2，放弃。
+- **下一步（C1）**：用 Theos clang + waf 的 `--cross-compile --cross-answers` 交叉编译 `lib/talloc`，验证交叉路线是否成立。
