@@ -28,7 +28,7 @@ PYTHON="${PYTHON:-python3}"
 
 # Configure switches for the native probe. --without-json skips the jansson
 # dependency (JSON is only needed for AD DC / net JSON printers).
-CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json}"
+CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json --without-libarchive}"
 read -r -a CONFIGURE_ARGS <<< "$CONFIGURE_ARGS_STR"
 
 say() { printf '%s\n' "$*"; }
@@ -168,6 +168,9 @@ for ver in $VERSIONS; do
         tail -n 8 "$clog" | sed 's/^/      /'
         if grep -qi 'jansson' "$clog"; then
             say "    -> jansson is optional: --without-json disables it"
+        fi
+        if grep -qi 'libarchive' "$clog"; then
+            say "    -> libarchive is optional: --without-libarchive disables it"
         fi
         printf 'Samba %s: native configure FAILED (see %s)\n' "$ver" "$clog" >> "$SUMMARY"
     fi

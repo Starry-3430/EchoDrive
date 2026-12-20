@@ -245,4 +245,5 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **结论**：换宿主 Python 到 3.10（仍带 `imp` 与 `distutils`，Samba 4.10 发布时正值 Python 3.7/3.8）。目标端不受影响：`--disable-python` 后 iPad 上不需要 Python。
 - **C0 第二轮（Python 3.10.22）**：两者 `configure --help` 都通过，waf 原生支持 `--cross-compile` / `--cross-execute`。原生 configure 结果：4.10.18 缺 jansson（可 `--without-json` 关闭）；4.11.17 缺 GnuTLS 3.2（4.11 起对所有配置硬依赖）。
 - **选定起点**：4.10.18，参数 `--without-ad-dc --disable-python --without-json`。探针已改为默认带 `--without-json`，可用 `SAMBA_CONFIGURE_ARGS` 覆盖。
-- **下一步**：重跑探针，确认 4.10.18 原生 configure 通过；然后进入 C1，用 Theos clang 交叉编译 `lib/talloc`。
+- **C0 第三轮**：4.10.18 在 `--without-json` 之后停在 libarchive（仅 smbclient tar 模式需要），可 `--without-libarchive` 关闭。help 确认选项是正向声明：`--with-ads`、`--with-ldap`（默认 yes）、`--enable-gnutls`（默认关），另 `--without-ad-dc`、`--disable-python` 可用。
+- **下一步**：探针默认再加 `--without-libarchive` 后重跑；通过后进入 C1，用 Theos clang 交叉编译 `lib/talloc`。
