@@ -1,20 +1,25 @@
 /*
- * EchoDrive System Test - Phase A verification harness.
+ * EchoDrive - System Test, echo server and Phase D service daemon.
  *
- * Two modes:
+ * Modes:
  *
- *   echodrive-systest                 run the filesystem / TCP / system tests
- *   echodrive-systest --serve         run the Phase B echo server
+ *   echodrive                         run the Phase A filesystem/TCP/sys tests
+ *   echodrive --serve                 run the Phase B echo server
+ *   echodrive --daemon                run the Samba watchdog (Phase D)
  *
  * Options:
- *   --root DIR     use DIR as the test sandbox instead of a temp dir
- *   --serve        echo server mode (Phase B)
- *   --bind ADDR    bind address for --serve (default 0.0.0.0)
- *   --port N       port for --serve (default 48080)
- *   --verbose      extra detail
+ *   --root DIR          use DIR as the test sandbox instead of a temp dir
+ *   --serve             echo server mode (Phase B)
+ *   --bind ADDR         bind address for --serve (default 0.0.0.0)
+ *   --port N            port for --serve (default 48080)
+ *   --daemon            Samba supervisor mode (Phase D)
+ *   --smbd PATH         smbd binary for --daemon (default /usr/local/samba/bin/smbd)
+ *   --smb-conf PATH     smb.conf for --daemon
+ *   --restart-delay N   seconds before restarting a dead smbd (default 5)
+ *   --verbose           extra detail
  *   --help
  *
- * Exit code is the number of failed checks (0 == everything passed).
+ * Exit code for the System Test is the number of failed checks.
  */
 
 #include <errno.h>
@@ -34,10 +39,15 @@
 #include "ed_net.h"
 #include "ed_path.h"
 #include "ed_sys.h"
+#include "ed_supervisor.h"
 
 #define DEFAULT_BIND "0.0.0.0"
 #define DEFAULT_PORT 48080
 #define LINE_BUF 8192   /* max line accepted by --serve, excluding the newline */
+
+#define DEFAULT_SMBD          "/usr/local/samba/bin/smbd"
+#define DEFAULT_SMB_CONF      "/var/mobile/Media/EchoDrive/.system/samba/smb.conf"
+#define DEFAULT_RESTART_DELAY 5
 
 static const char PAYLOAD1[] = "EchoDrive phase A: hello\n";
 static const char PAYLOAD2[] = "second line appended\n";
@@ -554,7 +564,9 @@ static int run_server(const char *bind_addr, int port)
 static void usage(const char *prog)
 {
     printf("usage: %s [--root DIR] [--verbose]\n"
-           "       %s --serve [--bind ADDR] [--port N]\n", prog, prog);
+           "       %s --serve [--bind ADDR] [--port N]\n"
+           "       %s --daemon [--smbd PATH] [--smb-conf PATH] [--restart-delay N]\n",
+           prog, prog, prog);
 }
 
 int main(int argc, char **argv)
@@ -562,6 +574,10 @@ int main(int argc, char **argv)
     const char *root = NULL;
     const char *bind_addr = DEFAULT_BIND;
     int serve = 0;
+    int daemon_mode = 0;
+    const char *smbd_path = DEFAULT_SMBD;
+    const char *smb_conf = DEFAULT_SMB_CONF;
+    unsigned restart_delay = DEFAULT_RESTART_DELAY;
     int port = DEFAULT_PORT;
     int i;
     int created_base = 0;
@@ -574,6 +590,23 @@ int main(int argc, char **argv)
             root = argv[++i];
         } else if (strcmp(argv[i], "--serve") == 0) {
             serve = 1;
+        } else if (strcmp(argv[i], "--daemon") == 0) {
+            daemon_mode = 1;
+        } else if (strcmp(argv[i], "--smbd") == 0 && i + 1 < argc) {
+            smbd_path = argv[++i];
+        } else if (strcmp(argv[i], "--smb-conf") == 0 && i + 1 < argc) {
+            smb_conf = argv[++i];
+        } else if (strcmp(argv[i], "--restart-delay") == 0 && i + 1 < argc) {
+            const char *arg = argv[++i];
+            char *end = NULL;
+            unsigned long v;
+            errno = 0;
+            v = strtoul(arg, &end, 10);
+            if (errno != 0 || end == arg || *end != '\0' || v == 0 || v > 3600) {
+                fprintf(stderr, "invalid --restart-delay: %s\n", arg);
+                return 2;
+            }
+            restart_delay = (unsigned)v;
         } else if (strcmp(argv[i], "--bind") == 0 && i + 1 < argc) {
             bind_addr = argv[++i];
         } else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
@@ -588,6 +621,17 @@ int main(int argc, char **argv)
             usage(argv[0]);
             return 2;
         }
+    }
+
+    if (serve && daemon_mode) {
+        fprintf(stderr, "--serve and --daemon are mutually exclusive\n");
+        return 2;
+    }
+
+    if (daemon_mode) {
+        if (g_verbose)
+            ed_log_set_level(ED_LOG_DEBUG);
+        return ed_supervisor_run(smbd_path, smb_conf, restart_delay);
     }
 
     if (serve)

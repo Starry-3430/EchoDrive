@@ -3,13 +3,14 @@
 <plist version="1.0">
 <dict>
 	<key>Label</key>
-	<string>com.echodrive.smbd</string>
+	<string>com.echodrive.daemon</string>
 	<key>ProgramArguments</key>
 	<array>
+		<string>/usr/local/bin/echodrive</string>
+		<string>--daemon</string>
+		<string>--smbd</string>
 		<string>/usr/local/samba/bin/smbd</string>
-		<string>-F</string>
-		<string>--no-process-group</string>
-		<string>-s</string>
+		<string>--smb-conf</string>
 		<string>/var/mobile/Media/EchoDrive/.system/samba/smb.conf</string>
 	</array>
 	<key>WorkingDirectory</key>
@@ -17,7 +18,7 @@
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/usr/local/samba/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<string>/usr/local/samba/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>
@@ -26,8 +27,8 @@
 	<key>ThrottleInterval</key>
 	<integer>10</integer>
 	<key>StandardOutPath</key>
-	<string>/var/log/echodrive-smbd.out.log</string>
+	<string>/var/log/echodrive-daemon.out.log</string>
 	<key>StandardErrorPath</key>
-	<string>/var/log/echodrive-smbd.err.log</string>
+	<string>/var/log/echodrive-daemon.err.log</string>
 </dict>
 </plist>

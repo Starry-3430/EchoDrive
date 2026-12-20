@@ -12,9 +12,9 @@
 #include <stddef.h>
 
 #define ED_VERSION_MAJOR 0
-#define ED_VERSION_MINOR 1
+#define ED_VERSION_MINOR 2
 #define ED_VERSION_PATCH 0
-#define ED_VERSION_STRING "0.1.0-phaseA"
+#define ED_VERSION_STRING "0.2.0-phaseD"
 
 /*
  * Limits.  Darwin/iOS define PATH_MAX as 1024; we do not include <limits.h>

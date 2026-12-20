@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 #
-# Build and sign the EchoDrive System Test binary.
+# Build and sign the EchoDrive binaries.
 #
 # Runs on the Ubuntu VM only. Theos has no Windows host support, so this
 # script exists precisely so the Windows side never tries to compile.
+#
+# Produces:
+#   echodrive          production binary (System Test / --serve / --daemon)
+#   echodrive-systest  same sources under the original Phase A/B name
 
 set -euo pipefail
 
@@ -24,15 +28,9 @@ echo "==> make"
 make clean >/dev/null 2>&1 || true
 make
 
-# Theos links into .theos/obj/... whose layout depends on the version, so the
+# Theos links into .theos/obj/... whose layout depends on the version, so each
 # binary is located instead of hardcoded.
-BIN="$(find .theos -type f -name echodrive-systest -perm -u+x 2>/dev/null | head -n1 || true)"
-if [ -z "$BIN" ]; then
-    echo "build reported success but no echodrive-systest binary was found" >&2
-    exit 1
-fi
-
-# Theos already signed the binary while linking. Locate a standalone ldid
+# Theos already signed the binaries while linking. Locate a standalone ldid
 # for a defensive re-sign: different Theos layouts keep it in different places.
 LDID=""
 if [ -x "$THEOS/bin/ldid" ]; then
@@ -43,20 +41,26 @@ else
     LDID="$(find "$THEOS/toolchain" -type f -name ldid -perm -u+x 2>/dev/null | head -n1 || true)"
 fi
 
-if [ -n "$LDID" ]; then
-    echo "==> sign with $LDID"
-    "$LDID" -S "$BIN"
-else
-    echo "==> no standalone ldid found; relying on Theos signing step"
-fi
+for TOOL in echodrive echodrive-systest; do
+    BIN="$(find .theos -type f -name "$TOOL" -perm -u+x 2>/dev/null | head -n1 || true)"
+    if [ -z "$BIN" ]; then
+        echo "build reported success but no $TOOL binary was found" >&2
+        exit 1
+    fi
+    if [ -n "$LDID" ]; then
+        echo "==> sign $TOOL with $LDID"
+        "$LDID" -S "$BIN"
+    else
+        echo "==> $TOOL: no standalone ldid found; relying on Theos signing step"
+    fi
+    echo
+    echo "binary : $BIN"
+    echo "size   : $(wc -c < "$BIN") bytes"
+    if command -v file >/dev/null 2>&1; then
+        file "$BIN"
+    fi
+done
 
 echo
-echo "binary : $BIN"
-echo "size   : $(wc -c < "$BIN") bytes"
-
-if command -v file >/dev/null 2>&1; then
-    file "$BIN"
-fi
-
-echo
-echo "next   : IPAD_HOST=<ipad-ip> ./scripts/deploy.sh"
+echo "next   : IPAD_HOST=<ipad-ip> ./scripts/deploy-daemon.sh   # daemon + LaunchDaemon"
+echo "         IPAD_HOST=<ipad-ip> ./scripts/deploy.sh          # System Test / echo"

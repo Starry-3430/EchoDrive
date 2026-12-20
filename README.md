@@ -4,7 +4,7 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A（73/73）、阶段 B 通过；阶段 C 完成（Samba 4.10.18 arm64 交叉编译、iPad 真机 SMB2/SMB3、LaunchDaemon 自启）；阶段 D（EchoDrive Daemon 管理服务）与阶段 E（远程访问）尚未开始**。
+当前进度：**阶段 A（73/73）、阶段 B、C 通过；阶段 D 完成（EchoDrive Daemon 看门狗 + launchd 自启，`echodrive --daemon` 托管 smbd）；阶段 E（远程访问）尚未开始**。
 
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
@@ -32,7 +32,7 @@
 EchoDrive/
 ├── Makefile                 Theos 构建入口（只在 Ubuntu 上跑）
 ├── include/                 公共头文件（路径/日志/文件系统/网络/系统信息）
-├── daemon/                  EchoDrive 守护进程（System Test + --serve 回显服务）
+├── daemon/                  EchoDrive 守护进程（System Test / --serve / --daemon 看门狗）
 ├── tests/                   头文件编译门禁与 41 项路径单元测试
 ├── config/
 │   ├── samba/
@@ -40,12 +40,12 @@ EchoDrive/
 │   │   ├── quota.conf       Public 共享显示容量（SHARE_QUOTA_GB）
 │   │   └── echodrive-dfree  Samba dfree command 脚本
 │   └── launchd/
-│       └── com.echodrive.smbd.plist   Samba 开机自启
+│       └── com.echodrive.daemon.plist  EchoDrive Daemon 开机自启（托管 smbd）
 ├── smb/
 │   ├── cross-answers-4.10.18-ios.txt  交叉 configure 答案
 │   └── patches/             Samba 4.10.18 的 iOS 兼容补丁（0001–0006）
 └── scripts/
-    ├── build.sh / deploy.sh / echo_client.py
+    ├── build.sh / deploy.sh / deploy-daemon.sh / echo_client.py
     ├── samba-probe.sh       原生版本与依赖探测
     ├── samba-host-tools.sh  宿主编译 asn1_compile / compile_et
     ├── samba-cross-probe.sh 交叉 configure（补丁、答案、LDFLAGS）
@@ -215,15 +215,14 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 | `scripts/*.sh` 可执行位 | **已修复**：exFAT 上提交时丢了权限位，index 内已改为 `100755` |
 | Samba 4.x | **已验证**：4.10.18 arm64 交叉编译；iPad 上 SMB2/SMB3 读写、LaunchDaemon 自启（见 §13） |
 
-阶段 A 已经过 Ubuntu 交叉编译与 iPad 真机运行。阶段 B、C 均已真机验证（SMB2/SMB3、LaunchDaemon 自启与 KeepAlive 重拉）；尚未做整机重启实测，阶段 D（EchoDrive Daemon 管理服务）与阶段 E（远程访问）未开始。
+阶段 A 已经过 Ubuntu 交叉编译与 iPad 真机运行。阶段 B、C、D 均已真机验证（SMB2/SMB3、EchoDrive Daemon 看门狗与 launchd 自启）；尚未做整机重启实测，阶段 E（远程访问）未开始。
 
 ---
 
 ## 11. 下一步
 
-1. 阶段 C 收尾（可选）：整机重启验证开机自启；按需设置 `SHARE_QUOTA_GB`（当前 0 = 显示真实卷，仅显示层，不是硬限额）；评估是否需要 nmbd/NetBIOS 浏览。
-2. 阶段 D：把 EchoDrive Daemon 扩展到 Samba 服务管理（启动/停止/状态、配置校验、日志），接管目前独立的 `com.echodrive.smbd` LaunchDaemon。
-3. 阶段 E：远程访问（优先 VPN，不要把 445 端口暴露到公网）、凭据与备份策略。
+1. 阶段 E：远程访问（优先 VPN，不要把 445 端口暴露到公网）、凭据与备份策略。
+2. 可选：按需设置 `SHARE_QUOTA_GB`（当前 0 = 显示真实卷，仅显示层，不是硬限额）；评估是否需要 nmbd/NetBIOS 浏览；在方便时做一次整机重启验证（unc0ver 重启后需要重新越狱）。
 
 ---
 
@@ -270,14 +269,14 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
   - 部署布局：可执行文件和 98 个 dylib 放在 `/usr/local/samba/{bin,lib}`；数据目录 `/var/mobile/Media/EchoDrive/.system/samba/{private,lock,state,cache,log,run,ncalrpc}`；共享目录 `/var/mobile/Media/EchoDrive/Public`；配置 `/var/mobile/Media/EchoDrive/.system/samba/smb.conf`（模板见 `config/samba/smb.conf`）。
   - **关键发现**：iOS 12 沙盒会阻止从 `/var/...` 对可执行文件做 mmap（`dyld: ... file system sandbox blocked mmap()`）；必须把 bin/lib 放到 `/usr/local/samba`（rootfs 可写）才能加载。`/usr/lib`、`/Library/TweakInject` 等也能加载，`/var` 下的路径不行。
   - Samba 用户：`mobile`（uid 501），passdb 在 private 目录；`smbpasswd -s -c <conf> -a mobile` 创建。密码不写入仓库。
-  - 启动：`/usr/local/samba/bin/smbd -D -s /var/mobile/Media/EchoDrive/.system/samba/smb.conf`。
+  - 启动：由 EchoDrive Daemon 托管（`echodrive --daemon`，见 §14）；阶段 C 时曾手工用 `/usr/local/samba/bin/smbd -D -s ...` 启动。
   - 验证结果：Windows `net use \\192.168.137.240\Public /user:mobile <密码>` 成功；协商 **SMB3_11**、NTLMv2；写入/读取/建目录/删除均成功，文件属主 `mobile:mobile`；`server min protocol = SMB2_02`、`guest ok = no`、`map to guest = never`、`restrict anonymous = 2`；`interfaces = en0` + `bind interfaces only = yes` 仅监听 Wi-Fi。
-  - 备注：强制 `server max protocol = SMB2` 时 Windows 11 的 negotiate 被 Samba 4.10 拒绝（INVALID_PARAMETER，SMB3.1.1 negotiate 上下文兼容性问题）；默认配置 SMB3_11 正常。另在 VM 里用 impacket 做了 SMB2 专项验证：`preferredDialect=SMB2_DIALECT_002`(0x202) 与 `SMB2_DIALECT_21`(0x210) 均能登录并列出 Public，SMB2.1 下 putFile/getFile/deleteFile 成功。smbd 现已由 LaunchDaemon 托管（见下），可随系统启动并在崩溃后自动拉起。`testparm` 目标未构建。
-- **C2 重新部署步骤**：`scp build/echodrive-samba-4.10.18-ios.tar.gz root@192.168.137.240:/tmp/` → `tar xzf` → 把 `ios-package/{bin,lib}` 放到 `/usr/local/samba/` → 上传 `config/samba/smb.conf` → `smbpasswd -s -c <conf> -a mobile`（交互式）→ 安装 `config/launchd/com.echodrive.smbd.plist` 到 `/Library/LaunchDaemons/` → `launchctl load -w /Library/LaunchDaemons/com.echodrive.smbd.plist`。
-- **开机自启（LaunchDaemon，2026-12-20）**：iPad 上已有 Koishi 的 `com.zia.daemon`（`/Library/LaunchDaemons/com.zia.daemon.plist`，launchd RunAtLoad + KeepAlive，watchdog 自己循环）。Samba 同样用 launchd 托管：`com.echodrive.smbd`（模板 `config/launchd/com.echodrive.smbd.plist`），`smbd -F --no-process-group -s <conf>`，RunAtLoad + KeepAlive + ThrottleInterval 10。**关键点**：launchd 直接拉起的进程已是 session leader，普通 `-F` 会在 `become_daemon()` 的 `setsid()` 处失败（`Failed to create session, error code 1`）；`--no-process-group` 在 4.10 里作为 `no_session` 传入，跳过 setsid。
-- **自启验证**：`launchctl list` 显示 `com.echodrive.smbd` 运行；`killall smbd` 后 launchd 约 10 秒内重新拉起，Windows 重连成功并协商 SMB3_11。未做整机 reboot 实测（RunAtLoad 已启用）；未改动 Koishi 的 `com.zia.daemon`。
+  - 备注：强制 `server max protocol = SMB2` 时 Windows 11 的 negotiate 被 Samba 4.10 拒绝（INVALID_PARAMETER，SMB3.1.1 negotiate 上下文兼容性问题）；默认配置 SMB3_11 正常。另在 VM 里用 impacket 做了 SMB2 专项验证：`preferredDialect=SMB2_DIALECT_002`(0x202) 与 `SMB2_DIALECT_21`(0x210) 均能登录并列出 Public，SMB2.1 下 putFile/getFile/deleteFile 成功。smbd 现由 EchoDrive Daemon 托管（见 §14）。`testparm` 目标未构建。
+- **C2 重新部署步骤**：`scp build/echodrive-samba-4.10.18-ios.tar.gz root@192.168.137.240:/tmp/` → `tar xzf` → 把 `ios-package/{bin,lib}` 放到 `/usr/local/samba/` → 上传 `config/samba/smb.conf` → `smbpasswd -s -c <conf> -a mobile`（交互式）→ 用 `./scripts/deploy-daemon.sh` 安装 EchoDrive Daemon 与 `com.echodrive.daemon`（见 §14）。
+- **开机自启（LaunchDaemon）**：阶段 C 曾用 `com.echodrive.smbd` 直接托管 smbd；阶段 D 起改为 `com.echodrive.daemon`（`echodrive --daemon`），由 daemon 启动并看门狗 smbd，旧的 `com.echodrive.smbd` 已卸载并从仓库删除。详见 §14。过程中确认：launchd 直接拉起的进程已是 session leader，普通 `smbd -F` 会在 `become_daemon()` 的 `setsid()` 失败（`Failed to create session, error code 1`），因此 daemon 启动 smbd 时使用 `--no-process-group`。
+- **自启验证**：`launchctl list` 显示 `com.echodrive.daemon`；杀 smbd、杀 daemon、SIGHUP 均按 §14 的预期恢复。未做整机重启（unc0ver 半越狱重启后需重新越狱）；未改动 Koishi 的 `com.zia.daemon`。
 - **修改 SMB 口令**（仅影响 Samba，不影响 SSH/系统 `alpine`）：`/usr/local/samba/bin/smbpasswd -c /var/mobile/Media/EchoDrive/.system/samba/smb.conf mobile`（root 下提示输入新口令两次，无需旧口令）；非交互 `printf 'pw\npw\n' | /usr/local/samba/bin/smbpasswd -s -c <conf> mobile`；可用 `pdbedit -s <conf> -L` 查看用户。口令存于 `private/passdb.tdb`（NTLM 哈希），与 `/etc/master.passwd` 无关。
-  - 注意：改口令**不会**使已建立的 SMB 会话失效（旧会话仍是已认证状态）。如需立即踢掉旧会话，在 iPad 上 `killall smbd`（约 10 秒后 launchd 自动拉起），然后让客户端重连。
+  - 注意：改口令**不会**使已建立的 SMB 会话失效（旧会话仍是已认证状态）。如需立即踢掉旧会话，在 iPad 上 `killall smbd`（约 5 秒后 EchoDrive Daemon 重新拉起），然后让客户端重连。
   - 匿名/guest 测试（impacket 新会话）：匿名 SMB2 会话建立成功（Samba 默认行为），但访问 Public 返回 `STATUS_ACCESS_DENIED`；`guest` 空口令登录被拒（`STATUS_LOGON_FAILURE`）。Windows 资源管理器不弹口令通常是因为已有 `net use` 会话被复用，并非匿名访问。
 - **共享容量显示（dfree command，2026-12-20）**：
   - 默认 `SHARE_QUOTA_GB=0` 报告 iPad 真实 APFS 卷：当前总量 124,999,956 KB（约 119.2 GiB）、可用约 113,312,364 KB（约 108.1 GiB）；Windows 的“已用”= 总量 - 可用，包含 iOS/其他 App 的占用。
@@ -288,3 +287,46 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **iOS 兼容补丁 0003**：`lib/util/access.c` 在 `HAVE_NETGROUP` 下调用 `yp_get_default_domain()`，但 iOS SDK 没有 `rpcsvc/ypclnt.h`/YP 客户端 API（configure 的 `CHECK_FUNCS_IN` 放过了隐式声明，误置 `HAVE_NETGROUP`）。补丁在 iOS 目标上将该调用改为 `mydomain = NULL`，保留 `innetgr()`。补丁文件 `smb/patches/samba-4.10.18-0003-ios-no-yp-client.patch`。
 - **iOS 兼容补丁 0002**：`smbd` 编译到 `lib/util/fault.c` 时 `system()` 被 iOS SDK 标为 unavailable；该调用只用于可选的 panic action，已用 `smb/patches/samba-4.10.18-0002-ios-no-panic-system.patch` 在 iOS 目标上整块编掉（macOS 不受影响）。
 - **目标名**：`waf list` 里 smbd 的最终目标叫 `smbd/smbd`（不是 `smbd`），nmbd 叫 `nmbd`；构建命令用 `--targets=smbd/smbd,nmbd`。
+---
+
+## 14. 阶段 D：EchoDrive Daemon（看门狗与开机自启）
+
+阶段 D 让 EchoDrive 自己的守护进程托管 Samba，并由 launchd 在开机时启动这个守护进程。
+
+### 结构
+
+- 可执行文件：`/usr/local/bin/echodrive`（`echodrive --daemon`）。`echodrive-systest` 保留为 Phase A/B 的原名；两者由同一套源码在 `Makefile` 中构建。
+- LaunchDaemon：`/Library/LaunchDaemons/com.echodrive.daemon.plist`（模板 `config/launchd/com.echodrive.daemon.plist`），`RunAtLoad` + `KeepAlive` + `ThrottleInterval 10`，运行：
+  `echodrive --daemon --smbd /usr/local/samba/bin/smbd --smb-conf /var/mobile/Media/EchoDrive/.system/samba/smb.conf`
+- daemon 作为父进程启动 `smbd -F --no-process-group -s <conf>`，监督其退出并在 5 秒后重启（`--restart-delay` 可调）；SIGTERM/SIGINT 停止 smbd 并退出；SIGHUP 重启 smbd（改完 smb.conf 后可用 `kill -HUP <daemon-pid>`）。
+- 启动/退出时会用 `/usr/bin/killall smbd` 清理遗留的 smbd。
+- 旧的 `com.echodrive.smbd` LaunchDaemon（直接托管 smbd）已卸载并从仓库删除。
+
+### 两个必须注意的进程组细节
+
+1. launchd 直接拉起 `smbd -F` 时，进程已经是 session leader，`become_daemon()` 的 `setsid()` 会失败（`Failed to create session, error code 1`）。所以 daemon 启动 smbd 时带 `--no-process-group`（Samba 4.10 传入 `no_session`，跳过 setsid）。
+2. Samba 的 smbd 父进程退出时会执行 `kill(0, SIGTERM)`（`source3/smbd/server.c:155`）。如果 smbd 和 daemon 共用进程组，daemon 会被一起杀掉。daemon 在 fork 后、exec smbd 前调用 `setpgid(0,0)`，让 smbd 拥有独立进程组（`ps` 的 PGID 是 smbd 自己的 PID）。
+
+### 日志
+
+- `/var/log/echodrive-daemon.err.log`（launchd StandardErrorPath；`ed_log` 的 INFO/WARN）
+- `/var/log/echodrive-daemon.out.log`
+- Samba 自身日志仍在 `/var/mobile/Media/EchoDrive/.system/samba/log/smbd.log`
+
+### 部署
+
+```bash
+IPAD_HOST=192.168.137.240 ./scripts/deploy-daemon.sh
+```
+
+脚本会上传 `/usr/local/bin/echodrive` 与 LaunchDaemon plist，卸载旧的 `com.echodrive.smbd`，清理 smbd 并加载 `com.echodrive.daemon`。
+
+### 2026-12-20 真机验证
+
+- `launchctl list` 显示 `com.echodrive.daemon` 运行；`ps` 显示 `echodrive --daemon` 和一组 `smbd -F --no-process-group`。
+- 对 smbd 主进程发 SIGTERM：daemon 存活，日志 `restarting smbd in 5 second(s)`，约 5 秒后新的 smbd 启动。
+- `killall smbd`：同样只重启 smbd，daemon 不受影响（进程组隔离生效）。
+- 杀 daemon（SIGTERM）：日志 `stopping/stopped`，launchd KeepAlive 立即重启 daemon 并再次拉起 smbd。
+- `kill -HUP <daemon>`：立即重启 smbd（`SIGHUP received; restarting smbd`）。
+- 445 端口正常；impacket 匿名 SMB2.1 会话建立成功、访问 Public 仍被拒绝；`com.echodrive.smbd` 已不在 launchd 列表中。
+- 未做整机重启：这台 iPad 使用 unc0ver 半越狱，重启后需要重新越狱；LaunchDaemon 的 RunAtLoad/KeepAlive 已配置，重新越狱后由 launchd 加载。

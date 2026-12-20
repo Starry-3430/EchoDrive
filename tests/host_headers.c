@@ -23,6 +23,7 @@ typedef unsigned int gid_t;
 #include "ed_fs.h"
 #include "ed_net.h"
 #include "ed_sys.h"
+#include "ed_supervisor.h"
 
 /* The typedef and the function may not share a name. */
 static ed_fs_space sample_space;
