@@ -248,4 +248,5 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C0 第三轮**：4.10.18 在 `--without-json` 之后停在 libarchive（仅 smbclient tar 模式需要），可 `--without-libarchive` 关闭。help 确认选项是正向声明：`--with-ads`、`--with-ldap`（默认 yes）、`--enable-gnutls`（默认关），另 `--without-ad-dc`、`--disable-python` 可用。
 - **C0 第四轮**：4.10.18 随后停在 ACL，提示可用 `--without-acl-support`。help 的完整选项表还确认 `--without-systemd`、`--without-gettext`、`--without-ldb-lmdb` 可用，一并关闭（这些在 iOS 上也用不到）。
 - **当前默认 configure 参数**：`--without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb`
+- **C0 第五轮**：4.10.18 接着停在 LDAP（`--without-ldap`）。LDAP/ADS/winbind/PAM 都属于域功能，独立文件服务用不到，一并加入默认关闭列表；`--without-ntvfs-fileserver` 与 `--without-lttng` 在 help 中有明确声明。
 - **下一步**：用上述参数重跑；通过后进入 C1，用 Theos clang 交叉编译 `lib/talloc`。

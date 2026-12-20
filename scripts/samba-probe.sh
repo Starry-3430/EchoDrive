@@ -28,7 +28,7 @@ PYTHON="${PYTHON:-python3}"
 
 # Configure switches for the native probe. --without-json skips the jansson
 # dependency (JSON is only needed for AD DC / net JSON printers).
-CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb}"
+CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json --without-libarchive --without-acl-support --without-systemd --without-gettext --without-ldb-lmdb --without-ldap --without-ads --without-winbind --without-pam --without-ntvfs-fileserver --without-lttng}"
 read -r -a CONFIGURE_ARGS <<< "$CONFIGURE_ARGS_STR"
 
 say() { printf '%s\n' "$*"; }
@@ -174,6 +174,9 @@ for ver in $VERSIONS; do
         fi
         if grep -qi 'ACL support not found' "$clog"; then
             say "    -> ACL support is optional: --without-acl-support disables it"
+        fi
+        if grep -qi 'LDAP support not found' "$clog"; then
+            say "    -> LDAP support is optional: --without-ldap disables it"
         fi
         printf 'Samba %s: native configure FAILED (see %s)\n' "$ver" "$clog" >> "$SUMMARY"
     fi
