@@ -160,6 +160,10 @@ else
     say "  CROSS CONFIGURE: FAILED (expected on the first run)"
     say "  log tail:"
     tail -n 12 "$LOG" | sed 's/^/    /'
+    if [ -f "$XSRC/bin/config.log" ]; then
+        say "  compiler diagnostics from bin/config.log:"
+        grep -a -iE 'error:|undefined reference|cannot find' "$XSRC/bin/config.log" | tail -n 8 | sed 's/^/    /'
+    fi
 fi
 
 say ""
