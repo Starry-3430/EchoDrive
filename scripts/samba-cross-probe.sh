@@ -171,6 +171,11 @@ export CC="$WRAPPER"
 # implements cross-answers; force the plain path.
 export WAF_NO_PREFORK=1
 
+# charset_macosxfs.c (compiled because the target is Darwin) needs
+# CoreFoundation. A macOS-host build gets -framework CoreFoundation from the
+# root wscript, but a Linux-hosted cross build must pass it explicitly.
+export LDFLAGS="${LDFLAGS:- -framework CoreFoundation}"
+
 # Samba's use_hostcc support has bit-rotted: asn1_compile and compile_et would
 # be compiled for arm64 and cannot run on the x86_64 host. Use the native
 # copies from scripts/samba-host-tools.sh and tell configure not to bundle.
