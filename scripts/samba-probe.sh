@@ -16,12 +16,20 @@
 #   2. which configure switches exist in each candidate version?
 #   3. does a native configure pass, and if not, which dependency is missing?
 #   4. is waf present so the cross-compile step can be attempted next?
+#
+# Override the native configure switches with SAMBA_CONFIGURE_ARGS, e.g.
+#   SAMBA_CONFIGURE_ARGS="--without-ad-dc --disable-python --without-json" ./scripts/samba-probe.sh
 
 set -uo pipefail
 
 PROBE_DIR="${SAMBA_PROBE_DIR:-$HOME/samba-probe}"
 VERSIONS="${SAMBA_VERSIONS:-4.10.18 4.11.17}"
 PYTHON="${PYTHON:-python3}"
+
+# Configure switches for the native probe. --without-json skips the jansson
+# dependency (JSON is only needed for AD DC / net JSON printers).
+CONFIGURE_ARGS_STR="${SAMBA_CONFIGURE_ARGS:---without-ad-dc --disable-python --without-json}"
+read -r -a CONFIGURE_ARGS <<< "$CONFIGURE_ARGS_STR"
 
 say() { printf '%s\n' "$*"; }
 hr()  { printf '%s\n' '============================================================'; }
@@ -142,19 +150,25 @@ for ver in $VERSIONS; do
         say "    --help mentions no cross-compile switches (waf options live elsewhere)"
     fi
 
+    say "    feature options found in --help:"
+    grep -iE 'ads|ldap|cups|gnutls|json|python|readline|pam' "$help" | head -n 12 | sed 's/^/      /'
+
     if [ -f "$src/buildtools/bin/waf" ]; then
         say "  waf             : present"
     else
         say "  waf             : NOT found in buildtools/bin"
     fi
 
-    say "  native configure: --without-ad-dc --disable-python"
-    if run_in "$src" "$clog" "${CONFIG[@]}" --without-ad-dc --disable-python; then
+    say "  native configure: $CONFIGURE_ARGS_STR"
+    if run_in "$src" "$clog" "${CONFIG[@]}" "${CONFIGURE_ARGS[@]}"; then
         say "    OK"
-        printf 'Samba %s: native configure OK (--without-ad-dc --disable-python)\n' "$ver" >> "$SUMMARY"
+        printf 'Samba %s: native configure OK (%s)\n' "$ver" "$CONFIGURE_ARGS_STR" >> "$SUMMARY"
     else
         say "    FAILED - missing dependency or host python issue:"
         tail -n 8 "$clog" | sed 's/^/      /'
+        if grep -qi 'jansson' "$clog"; then
+            say "    -> jansson is optional: --without-json disables it"
+        fi
         printf 'Samba %s: native configure FAILED (see %s)\n' "$ver" "$clog" >> "$SUMMARY"
     fi
 done

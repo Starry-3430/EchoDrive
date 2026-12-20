@@ -243,4 +243,6 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 
 - **C0（2026-12-20）**：下载了 `samba-4.10.18.tar.gz`（sha256 `7dcfc2aa…`）与 `samba-4.11.17.tar.gz`（sha256 `15167da1…`）。两者自带的 waf 2.0.17 在 `waflib/Context.py` 里 `import imp`，而 Ubuntu 26.04 的宿主 Python 3.14.4 已移除 `imp`（3.12 起），所以两个版本都在加载 waf 这一步失败。
 - **结论**：换宿主 Python 到 3.10（仍带 `imp` 与 `distutils`，Samba 4.10 发布时正值 Python 3.7/3.8）。目标端不受影响：`--disable-python` 后 iPad 上不需要 Python。
-- **下一步**：用 `PYTHON=python3.10 ./scripts/samba-probe.sh` 重跑，看 4.10.18 能否原生 configure 通过（4.11 预计会卡在 GnuTLS）。
+- **C0 第二轮（Python 3.10.22）**：两者 `configure --help` 都通过，waf 原生支持 `--cross-compile` / `--cross-execute`。原生 configure 结果：4.10.18 缺 jansson（可 `--without-json` 关闭）；4.11.17 缺 GnuTLS 3.2（4.11 起对所有配置硬依赖）。
+- **选定起点**：4.10.18，参数 `--without-ad-dc --disable-python --without-json`。探针已改为默认带 `--without-json`，可用 `SAMBA_CONFIGURE_ARGS` 覆盖。
+- **下一步**：重跑探针，确认 4.10.18 原生 configure 通过；然后进入 C1，用 Theos clang 交叉编译 `lib/talloc`。
