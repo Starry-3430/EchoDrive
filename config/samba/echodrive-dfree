@@ -1,0 +1,30 @@
+#!/bin/sh
+# EchoDrive - Samba "dfree command" for the Public share.
+#
+# Samba calls this (as root) with a directory argument and expects one line:
+#   <total blocks> <available blocks> [<block size in bytes>]
+#
+# SHARE_QUOTA_GB > 0: report a fixed-size virtual disk whose used space is
+# the du(1) of SHARE_ROOT. SHARE_QUOTA_GB = 0: report the real APFS volume.
+# NOTE: this only changes what SMB clients are shown; it is NOT a hard quota.
+#
+# Configured in /var/mobile/Media/EchoDrive/.system/samba/quota.conf.
+
+CONF="/var/mobile/Media/EchoDrive/.system/samba/quota.conf"
+SHARE_ROOT="/var/mobile/Media/EchoDrive/Public"
+SHARE_QUOTA_GB=0
+[ -r "$CONF" ] && . "$CONF"
+
+if [ "${SHARE_QUOTA_GB:-0}" -le 0 ]; then
+    # Real volume, same numbers Samba's built-in statvfs path would report.
+    set -- $(df -k "$SHARE_ROOT" | tail -n 1)
+    printf '%s %s 1024\n' "${2:-0}" "${4:-0}"
+    exit 0
+fi
+
+total_kb=$((SHARE_QUOTA_GB * 1048576))
+used_kb=$(du -sk "$SHARE_ROOT" 2>/dev/null | cut -f1)
+[ -n "$used_kb" ] || used_kb=0
+free_kb=$((total_kb - used_kb))
+[ "$free_kb" -lt 0 ] && free_kb=0
+printf '%s %s 1024\n' "$total_kb" "$free_kb"

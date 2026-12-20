@@ -281,6 +281,10 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **修改 SMB 口令**（仅影响 Samba，不影响 SSH/系统 `alpine`）：`/usr/local/samba/bin/smbpasswd -c /var/mobile/Media/EchoDrive/.system/samba/smb.conf mobile`（root 下提示输入新口令两次，无需旧口令）；非交互 `printf 'pw\npw\n' | /usr/local/samba/bin/smbpasswd -s -c <conf> mobile`；可用 `pdbedit -s <conf> -L` 查看用户。口令存于 `private/passdb.tdb`（NTLM 哈希），与 `/etc/master.passwd` 无关。
   - 注意：改口令**不会**使已建立的 SMB 会话失效（旧会话仍是已认证状态）。如需立即踢掉旧会话，在 iPad 上 `killall smbd`（约 10 秒后 launchd 自动拉起），然后让客户端重连。
   - 匿名/guest 测试（impacket 新会话）：匿名 SMB2 会话建立成功（Samba 默认行为），但访问 Public 返回 `STATUS_ACCESS_DENIED`；`guest` 空口令登录被拒（`STATUS_LOGON_FAILURE`）。Windows 资源管理器不弹口令通常是因为已有 `net use` 会话被复用，并非匿名访问。
+- **共享容量显示（dfree command，2026-12-20）**：
+  - 默认 `SHARE_QUOTA_GB=0` 报告 iPad 真实 APFS 卷：当前总量 124,999,956 KB（约 119.2 GiB）、可用约 113,312,364 KB（约 108.1 GiB）；Windows 的“已用”= 总量 - 可用，包含 iOS/其他 App 的占用。
+  - 把 `/var/mobile/Media/EchoDrive/.system/samba/quota.conf` 里的 `SHARE_QUOTA_GB` 设为非 0 值（GiB）后，Public 会显示为固定容量，已用 = `du -sk Public`，可用 = 容量 - 已用；脚本 `config/samba/echodrive-dfree`，`smb.conf` 的 `[Public]` 增加了 `dfree command` 与 `dfree cache time = 30`。改 `quota.conf` 不需要重启 smbd（最长缓存 30 秒）；改 `smb.conf` 才需要重启。实测 `SHARE_QUOTA_GB=64` 输出 `67108864 67104656 1024`（已用 4208 KB）。
+  - 这是**显示层**的容量/占用，不是硬限额；实际写入仍受 iPad APFS 卷剩余空间限制。Samba 的 `max disk size` 只截断报告值、不反映共享目录占用，本方案未使用它。
 - **iOS 兼容补丁 0006**：`source3/wscript` 用 `sys.platform`（Linux 构建宿主）判断目标 OS，把 iOS 目标误定义为 `LINUX`，导致 `sysquotas_linux.c` 等 Linux 专属代码被编入。补丁在交叉编译时用编译器预定义宏探测目标 OS（Apple → `darwin`）。另外默认参数新增 `--without-quotas`、`--without-sendfile-support`，进一步隔离宿主机差异。
 - **iOS 兼容补丁 0004/0005**：`source3/wscript` 在交叉构建时跳过 `yp_get_default_domain` 检测（clang 隐式声明会让它误判，进而误定义 `HAVE_NETGROUP`，`access.c`、`source3/lib/util.c` 的 NIS/YP 代码因此编不过）；`source3/lib/util.c` 的 `smb_panic_s3()` 里另一个 `system()` 也按 fault.c 的方式在 iOS 上整块编掉。补丁 0004/0005 已入库。
 - **iOS 兼容补丁 0003**：`lib/util/access.c` 在 `HAVE_NETGROUP` 下调用 `yp_get_default_domain()`，但 iOS SDK 没有 `rpcsvc/ypclnt.h`/YP 客户端 API（configure 的 `CHECK_FUNCS_IN` 放过了隐式声明，误置 `HAVE_NETGROUP`）。补丁在 iOS 目标上将该调用改为 `mydomain = NULL`，保留 `innetgr()`。补丁文件 `smb/patches/samba-4.10.18-0003-ios-no-yp-client.patch`。
