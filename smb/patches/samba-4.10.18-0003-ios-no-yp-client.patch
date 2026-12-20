@@ -1,0 +1,19 @@
+# EchoDrive: the iOS SDK has no rpcsvc/ypclnt.h and no yp_get_default_domain().
+# Samba's configure still defines HAVE_NETGROUP because the compile check
+# accepts an implicit declaration. Keep innetgr() working, but do not call
+# the missing YP client function on iOS.
+--- a/lib/util/access.c
++++ b/lib/util/access.c
+@@ -128,7 +128,12 @@
+ 				? NULL : (char *)tmp.data;
+ 		}
+ 		else {
++#if defined(__IPHONE_OS_VERSION_MIN_REQUIRED)
++			/* iOS has no YP client API (rpcsvc/ypclnt.h is absent). */
++			mydomain = NULL;
++#else
+ 			yp_get_default_domain(&mydomain);
++#endif
+ 
+ 			memcache_add(
+ 				NULL, SINGLETON_CACHE,
