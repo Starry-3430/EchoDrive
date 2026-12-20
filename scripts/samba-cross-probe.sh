@@ -33,6 +33,7 @@ VERSION="${SAMBA_VERSION:-4.10.18}"
 SRC="$PROBE_DIR/samba-$VERSION"
 XSRC="$PROBE_DIR/samba-$VERSION-ios"
 PYTHON="${PYTHON:-python3.10}"
+export PYTHON
 THEOS="${THEOS:-$HOME/theos}"
 TC="$THEOS/toolchain/linux/iphone"
 ANSWERS="${SAMBA_CROSS_ANSWERS:-$PROBE_DIR/cross-answers.txt}"
@@ -140,8 +141,16 @@ cd "$XSRC" || exit 1
 
 export CC="$WRAPPER"
 
+# The release tarball's configure is a shell wrapper which invokes waf via
+# $PYTHON; it is not a python script. Follow its shebang, like samba-probe.sh.
+if head -n1 ./configure 2>/dev/null | grep -q python; then
+    CONFIG=("$PYTHON" ./configure)
+else
+    CONFIG=(./configure)
+fi
+
 # shellcheck disable=SC2086
-if "$PYTHON" ./configure \
+if "${CONFIG[@]}" \
         $SAMBA_MINIMAL_CONFIG_ARGS \
         --cross-compile \
         --cross-answers="$ANSWERS" \
