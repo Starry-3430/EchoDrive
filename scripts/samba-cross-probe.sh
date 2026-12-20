@@ -126,6 +126,18 @@ if [ ! -d "$XSRC" ]; then
 fi
 
 # ---------------------------------------------------------------------
+# Samba bug 13846: waf 2.0.17 drops the exec_args that carry --cross-answers.
+# Apply the upstream workaround once to the build tree.
+# ---------------------------------------------------------------------
+PATCH="$HERE/../smb/patches/samba-4.10.18-0001-test_exec-exec_args.patch"
+if [ -f "$PATCH" ] && ! grep -q 'class test_exec' "$XSRC/buildtools/wafsamba/samba_waf18.py"; then
+    say ""
+    say "== applying cross-answers workaround (Samba bug 13846) =="
+    command -v patch >/dev/null 2>&1 || die "patch(1) is not installed"
+    patch -p1 -d "$XSRC" -i "$PATCH" || die "workaround patch failed to apply"
+fi
+
+# ---------------------------------------------------------------------
 # 5. cross configure
 # ---------------------------------------------------------------------
 : >> "$ANSWERS"
@@ -140,6 +152,10 @@ LOG="$PROBE_DIR/cross-configure-$VERSION.log"
 cd "$XSRC" || exit 1
 
 export CC="$WRAPPER"
+
+# waf 2.0.17's prefork runner bypasses the replaced subprocess.Popen that
+# implements cross-answers; force the plain path.
+export WAF_NO_PREFORK=1
 
 # The release tarball's configure is a shell wrapper which invokes waf via
 # $PYTHON; it is not a python script. Follow its shebang, like samba-probe.sh.

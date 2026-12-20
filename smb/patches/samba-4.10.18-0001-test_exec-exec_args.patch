@@ -1,0 +1,51 @@
+# EchoDrive workaround for Samba bug 13846:
+#   "cross-compile will not take cross-answers or cross-execute"
+# Affects Samba 4.10.x / 4.11.x bundled waf 2.0.17.
+# Based on upstream attachment 15424 (https://bugzilla.samba.org/show_bug.cgi?id=13846),
+# regenerated against the samba-4.10.18 tree (correct context line numbers).
+# Apply inside a Samba source tree with:  patch -p1 -i <this file>
+# Use together with: export WAF_NO_PREFORK=1
+#
+# It redefines the test_exec task so the exec_args coming from
+# SAMBA_CROSS_ARGS (--cross-answers / --cross-execute) actually reach the
+# compiled test program.
+--- a/buildtools/wafsamba/samba_waf18.py
++++ b/buildtools/wafsamba/samba_waf18.py
+@@ -1,7 +1,7 @@
+ # compatibility layer for building with more recent waf versions
+ 
+ import os, shlex, sys
+-from waflib import Build, Configure, Node, Utils, Options, Logs, TaskGen
++from waflib import Build, Configure, Node, Utils, Options, Logs, TaskGen, Task
+ from waflib import ConfigSet
+ from waflib.TaskGen import feature, after
+ from waflib.Configure import conf, ConfigurationContext
+@@ -427,3 +427,28 @@
+     if not 'process_obj_files' in self.meths:
+         self.meths.append('process_obj_files')
+     self.obj_files.append(file)
++
++
++class test_exec(Task.Task):
++    """
++    A task that runs programs after they are built. See :py:func:`waflib.Tools.c_config.test_exec_fun`.
++    """
++    color = 'PINK'
++    def run(self):
++        exec_args = Utils.to_list(self.generator.exec_args)
++
++        if getattr(self.generator, 'rpath', None):
++            if getattr(self.generator, 'define_ret', False):
++                self.generator.bld.retval = self.generator.bld.cmd_and_log([self.inputs[0].abspath()] + exec_args)
++            else:
++                self.generator.bld.retval = self.generator.bld.exec_command([self.inputs[0].abspath()] + exec_args)
++        else:
++            env = self.env.env or {}
++            env.update(dict(os.environ))
++            for var in ('LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH', 'PATH'):
++                env[var] = self.inputs[0].parent.abspath() + os.path.pathsep + env.get(var, '')
++
++            if getattr(self.generator, 'define_ret', False):
++                self.generator.bld.retval = self.generator.bld.cmd_and_log([self.inputs[0].abspath()] + exec_args, env=env)
++            else:
++                self.generator.bld.retval = self.generator.bld.exec_command([self.inputs[0].abspath()] + exec_args, env=env)
