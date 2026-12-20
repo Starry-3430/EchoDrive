@@ -32,14 +32,23 @@ if [ -z "$BIN" ]; then
     exit 1
 fi
 
-LDID="$THEOS/bin/ldid"
-if [ ! -x "$LDID" ]; then
-    echo "ldid not executable at $LDID" >&2
-    exit 1
+# Theos already signed the binary while linking. Locate a standalone ldid
+# for a defensive re-sign: different Theos layouts keep it in different places.
+LDID=""
+if [ -x "$THEOS/bin/ldid" ]; then
+    LDID="$THEOS/bin/ldid"
+elif command -v ldid >/dev/null 2>&1; then
+    LDID="$(command -v ldid)"
+else
+    LDID="$(find "$THEOS/toolchain" -type f -name ldid -perm -u+x 2>/dev/null | head -n1 || true)"
 fi
 
-echo "==> sign"
-"$LDID" -S "$BIN"
+if [ -n "$LDID" ]; then
+    echo "==> sign with $LDID"
+    "$LDID" -S "$BIN"
+else
+    echo "==> no standalone ldid found; relying on Theos signing step"
+fi
 
 echo
 echo "binary : $BIN"

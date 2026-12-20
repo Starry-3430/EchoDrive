@@ -293,10 +293,21 @@ static void test_filesystem(void)
            (double)sp.avail_bytes / 1073741824.0, sp.block_size);
 
     /* path confinement */
-    CHECK_OK(ed_fs_resolve_under(g_base, "fs/a/b/world.txt", 1, out, sizeof out),
-             "resolve_under accepts a real path");
-    check(strcmp(out, renamed) == 0, "resolved path matches the real one",
-          "%s", out);
+    {
+        char canonical[ED_PATH_MAX] = {0};
+
+        /*
+         * resolve_under() returns the canonical (symlink-free) path on
+         * purpose. On iOS the sandbox lives behind /tmp -> /private/var/tmp,
+         * so the canonical name is not the string we typed in.
+         */
+        CHECK_OK(ed_fs_realpath(renamed, canonical, sizeof canonical),
+                 "realpath(3) of the test file");
+        CHECK_OK(ed_fs_resolve_under(g_base, "fs/a/b/world.txt", 1, out, sizeof out),
+                 "resolve_under accepts a real path");
+        check(strcmp(out, canonical) == 0,
+              "resolved path matches the canonical path", "%s", out);
+    }
 
     rc = ed_fs_resolve_under(g_base, "../../../etc/passwd", 1, out, sizeof out);
     check(rc == ED_ERR_RANGE, "resolve_under rejects ../ escape",
