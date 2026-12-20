@@ -140,6 +140,13 @@ fi
 # ---------------------------------------------------------------------
 # 5. cross configure
 # ---------------------------------------------------------------------
+# Seed a missing answers file from the checked-in template (real iPad4,1
+# uname values); an existing file is left alone so manual answers survive.
+TEMPLATE="$HERE/../smb/cross-answers-4.10.18-ios.txt"
+if [ ! -f "$ANSWERS" ] && [ -f "$TEMPLATE" ]; then
+    say "== seeding cross-answers from template =="
+    cp "$TEMPLATE" "$ANSWERS"
+fi
 : >> "$ANSWERS"
 
 say ""
