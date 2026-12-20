@@ -255,4 +255,5 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C1 第一次 cross configure**：编译器包装器产出 Mach-O 成功；configure 里测试程序编译/链接通过，但执行 arm64 测试程序时报 `Exec format error`，答案文件为空。根因是 Samba bug 13846（waf 2.0.17 丢弃 cross-args，且 prefork 路径绕过被替换的 Popen）。采用社区 workaround：`WAF_NO_PREFORK=1` + 重定义 `test_exec` 的补丁（`smb/patches/samba-4.10.18-0001-test_exec-exec_args.patch`，基于上游附件 15424 重新生成），探针会自动应用。
 - **C1 workaround 生效**：答案文件开始写入（5 条 UNKNOWN）。uname 的 4 项是 `define_ret` 检查，要填真实字符串；按真机值填为 `"Darwin"` / `"iPad4,1"` / `"18.7.0"` / 内核版本串，`Checking simple C program: OK`。模板存于 `smb/cross-answers-4.10.18-ios.txt`，探针在答案文件不存在时自动复制。
 - **C1 第二轮 answers**：configure 过完头文件检查后卡在大文件支持。`CHECK_LARGEFILE` 先跑 `getconf LFS_CFLAGS`，失败再探测无标志 `off_t` 是否 ≥8 字节。iOS 上没有 `getconf`，而 arm64 的 `off_t` 本来就是 8 字节，所以模板补上 `Checking getconf LFS_CFLAGS: NO`、`Checking for large file support without additional flags: OK`（两个 `-D` 替代方案也标 OK）。
-- **下一步**：再用模板覆盖答案文件后重跑 `samba-cross-probe.sh`。
+- **C1 第三轮 answers**：补 6 条 `lib/replace` 行为测试：`strtoll`/`strptime`/`C99 vsnprintf`/`HAVE_SHARED_MMAP`/`HAVE_SECURE_MKSTEMP` 为 OK，`HAVE_INCOHERENT_MMAP` 为 NO（Darwin 的 mmap 与 write 一致）。依据为 Apple Libc 源码：`strtol` 无转换置 EINVAL、`strptime` 计算 wday/yday、vfprintf 支持位置参数。
+- **下一步**：用模板覆盖答案文件后重跑 `samba-cross-probe.sh`。

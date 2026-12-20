@@ -12,3 +12,16 @@ Checking getconf LFS_CFLAGS: NO
 Checking for large file support without additional flags: OK
 Checking for -D_FILE_OFFSET_BITS=64: OK
 Checking for -D_LARGE_FILES: OK
+# lib/replace behaviour tests. Darwin is BSD-lineage and has a coherent
+# unified buffer cache:
+# - strtoll sets EINVAL when no conversion is possible (BSD behaviour)
+# - strptime computes tm_wday/tm_yday (Apple libc does)
+# - vsnprintf is C99 compliant, positional args included
+# - MAP_SHARED works across fork and mmap/write are coherent
+# - mkstemp in /tmp returns mode 0600 and unique names
+Checking correct behavior of strtoll: OK
+Checking for working strptime: OK
+Checking for C99 vsnprintf: OK
+Checking for HAVE_SHARED_MMAP: OK
+Checking for HAVE_INCOHERENT_MMAP: NO
+Checking for HAVE_SECURE_MKSTEMP: OK
