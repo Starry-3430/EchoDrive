@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+#
+# EchoDrive - Phase C0 probe.
+#
+# Collects the facts needed before choosing a Samba version. It installs
+# nothing, needs no root, changes nothing outside $PROBE_DIR and never talks
+# to the iPad. Everything it learns is written to $PROBE_DIR/summary.txt.
+#
+# Usage:
+#   ./scripts/samba-probe.sh
+#   SAMBA_VERSIONS="4.10.18 4.11.17" ./scripts/samba-probe.sh
+#   SAMBA_PROBE_DIR=/some/where ./scripts/samba-probe.sh
+#
+# What it answers:
+#   1. does this host's python3 run the old Samba configure at all?
+#   2. which configure switches exist in each candidate version?
+#   3. does a native configure pass, and if not, which dependency is missing?
+#   4. is waf present so the cross-compile step can be attempted next?
+
+set -uo pipefail
+
+PROBE_DIR="${SAMBA_PROBE_DIR:-$HOME/samba-probe}"
+VERSIONS="${SAMBA_VERSIONS:-4.10.18 4.11.17}"
+PYTHON="${PYTHON:-python3}"
+
+say() { printf '%s\n' "$*"; }
+hr()  { printf '%s\n' '============================================================'; }
+
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+    say "python interpreter '$PYTHON' not found"
+    exit 1
+fi
+
+if command -v curl >/dev/null 2>&1; then
+    FETCH=(curl -fsSL -o)
+elif command -v wget >/dev/null 2>&1; then
+    FETCH=(wget -q -O)
+else
+    say "neither curl nor wget is available"
+    exit 1
+fi
+
+# Run a command inside a source tree with output captured to a log file.
+run_in() {
+    local dir="$1" log="$2"
+    shift 2
+    ( cd "$dir" && "$@" ) > "$log" 2>&1
+}
+
+mkdir -p "$PROBE_DIR"
+SUMMARY="$PROBE_DIR/summary.txt"
+: > "$SUMMARY"
+
+say "EchoDrive Samba probe"
+say "  host    : $(uname -srm)"
+say "  python  : $("$PYTHON" --version 2>&1)"
+say "  THEOS   : ${THEOS:-<unset>}"
+if [ -n "${THEOS:-}" ] && [ -x "$THEOS/bin/ldid" ]; then
+    say "  ldid    : $THEOS/bin/ldid"
+else
+    say "  ldid    : not at \$THEOS/bin/ldid (build.sh searches the toolchain)"
+fi
+say "  workdir : $PROBE_DIR"
+say ""
+
+for ver in $VERSIONS; do
+    hr
+    say "== Samba $ver =="
+
+    tgz="$PROBE_DIR/samba-$ver.tar.gz"
+    src="$PROBE_DIR/samba-$ver"
+    help="$PROBE_DIR/help-$ver.txt"
+    clog="$PROBE_DIR/configure-$ver.log"
+
+    if [ ! -f "$tgz" ]; then
+        url="https://download.samba.org/pub/samba/stable/samba-$ver.tar.gz"
+        say "  download $url"
+        if ! "${FETCH[@]}" "$tgz.part" "$url"; then
+            say "  DOWNLOAD FAILED"
+            rm -f "$tgz.part"
+            printf 'Samba %s: download failed\n' "$ver" >> "$SUMMARY"
+            continue
+        fi
+        mv "$tgz.part" "$tgz"
+    fi
+    say "  sha256  : $(sha256sum "$tgz" | awk '{print $1}')"
+
+    if [ ! -d "$src" ]; then
+        if ! tar -xzf "$tgz" -C "$PROBE_DIR"; then
+            say "  EXTRACT FAILED"
+            printf 'Samba %s: extract failed\n' "$ver" >> "$SUMMARY"
+            continue
+        fi
+    fi
+
+    # A release tarball ships a configure script that is either a python
+    # script or a wrapper around waf. Follow whatever the shebang says.
+    if head -n1 "$src/configure" 2>/dev/null | grep -q python; then
+        CONFIG=("$PYTHON" ./configure)
+    else
+        CONFIG=(./configure)
+    fi
+
+    if run_in "$src" "$help" "${CONFIG[@]}" --help; then
+        say "  configure --help : OK"
+    else
+        say "  configure --help : FAILED"
+        sed -n '1,10p' "$help" | sed 's/^/    /'
+        printf 'Samba %s: configure --help failed (host python?)\n' "$ver" >> "$SUMMARY"
+        continue
+    fi
+
+    for opt in --without-ad-dc --disable-python --without-gnutls --without-ldap --without-ads --disable-cups; do
+        if grep -q -- "$opt" "$help"; then
+            say "    option present : $opt"
+        else
+            say "    option missing : $opt"
+        fi
+    done
+
+    if grep -qi 'cross' "$help"; then
+        say "    cross-related mentions in --help:"
+        grep -i 'cross' "$help" | head -n 5 | sed 's/^/      /'
+    else
+        say "    --help mentions no cross-compile switches (waf options live elsewhere)"
+    fi
+
+    if [ -f "$src/buildtools/bin/waf" ]; then
+        say "  waf             : present"
+    else
+        say "  waf             : NOT found in buildtools/bin"
+    fi
+
+    say "  native configure: --without-ad-dc --disable-python"
+    if run_in "$src" "$clog" "${CONFIG[@]}" --without-ad-dc --disable-python; then
+        say "    OK"
+        printf 'Samba %s: native configure OK (--without-ad-dc --disable-python)\n' "$ver" >> "$SUMMARY"
+    else
+        say "    FAILED - missing dependency or host python issue:"
+        grep -iE 'error|not found|missing|requires' "$clog" | tail -n 10 | sed 's/^/      /'
+        printf 'Samba %s: native configure FAILED (see %s)\n' "$ver" "$clog" >> "$SUMMARY"
+    fi
+done
+
+hr
+say "summary ($SUMMARY):"
+cat "$SUMMARY"

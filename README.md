@@ -4,7 +4,7 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A 已在真机通过（73/73 项），下一步是阶段 B（网络服务验证）**。Samba 移植尚未开始，且不应在阶段 B 通过前开始。
+当前进度：**阶段 A（73/73）与阶段 B（局域网回显服务）均已真机通过，下一步是阶段 C0 的 Samba 版本探测**。Samba 移植尚未开始。
 
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
@@ -13,7 +13,8 @@
 - 存储：约 119.21 GiB 的卷，可用 108.25 GiB
 - 文件系统：`lstat` / `readdir` / `rename` / `statfs` / `realpath` 全部正常
 - 回环 TCP：bind / listen / accept / send / recv / close 全部正常
-- 输出：`RESULT: 73 checks, 0 failed`
+- 阶段 A 输出：`RESULT: 73 checks, 0 failed`
+- 阶段 B：回显服务可从 Windows 连接；连续 5 次连接、RST 断开、4 KiB 单行、停止后重启均通过，`RESULT: 0 failure(s)`
 
 ---
 
@@ -51,7 +52,8 @@ EchoDrive/
 └── scripts/
     ├── build.sh             make + ldid 签名
     ├── deploy.sh            scp 到 iPad 并执行
-    └── echo_client.py       阶段 B 的客户端验证
+    ├── echo_client.py       阶段 B 的客户端验证
+    └── samba-probe.sh       阶段 C0 的 Samba 版本探测
 ```
 
 `config/`、`packaging/` 故意还没建：阶段 A 不需要配置文件和 deb 打包，空目录只会制造"已经做了一半"的错觉。
@@ -166,6 +168,8 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 
 客户端覆盖：首次连接、连续多次连接、异常断开（RST）、4 KiB 单行。
 
+已真机验证（2026-12-20）：客户端 `RESULT: 0 failure(s)`；服务端收到连续 5 次连接、RST 后仍存活；`Ctrl-C` 输出 `stopped after N connection(s)`，重启后仍可连接。
+
 > **只用于局域网测试。** 这个端口没有任何认证，绝不能在路由器上做端口转发。
 
 ---
@@ -219,9 +223,9 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 
 ## 11. 下一步
 
-1. 阶段 B：iPad 上 `echodrive-systest --serve --port 48080`，Windows 上 `python scripts/echo_client.py <ipad-ip> 48080 --rounds 5`。
-2. 验证服务停止（Ctrl-C）与重启后仍可连接。
-3. 阶段 B 全绿之后，再开阶段 C 讨论 Samba 版本与依赖——那时才有依据。
+1. 阶段 C0：Ubuntu 上运行 `./scripts/samba-probe.sh`，对 4.10.18 与 4.11.17 探测宿主 Python 兼容性、可用 configure 选项与缺失依赖。
+2. 依据结果选定版本，先交叉编译最小子项目（如 `lib/talloc`），再扩到 `smbd`。
+3. Samba 跑通前不要动 iPad 的越狱环境；也不要安装 apt 里的 Samba 3.5.15。
 
 ---
 

@@ -19,7 +19,7 @@ import struct
 import sys
 import time
 
-PREFIX = "ED-ECHO "
+PREFIX = b"ED-ECHO "  # bytes: every reply is read from a socket
 
 
 def send_line(host: str, port: int, payload: bytes, timeout: float) -> bytes:

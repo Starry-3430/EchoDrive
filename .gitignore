@@ -16,3 +16,7 @@ tests/*.out
 .vscode/
 .idea/
 *.code-workspace
+
+# python bytecode
+__pycache__/
+*.pyc
