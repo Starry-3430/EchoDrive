@@ -268,6 +268,14 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C2 打包原型已验证（2026-12-20）**：4 个可执行文件（`smbd`、`nmbd`、`smbpasswd`、`pdbedit`）加 98 个 dylib 的依赖闭包；install name 全部改写为 `@loader_path/../lib`（二进制）与 `@loader_path`（dylib），`ldid -S` 全部签名，无残留构建树路径；tarball `echodrive-samba-4.10.18-ios.tar.gz` 约 7.5 MB。脚本：`scripts/samba-package-ios.sh`。
 - **当前阻塞**：VM 到 iPad `192.168.137.240:22` 可达，但 VM 上没有 SSH 密钥，`ssh -o BatchMode=yes mobile@...` 被拒（publickey,password）；需要 iPad 的 SSH 口令（或先放公钥）才能部署。`testparm` 目标未构建（`pdbedit`/`smbpasswd` 已构建，可用于创建 Samba 用户）。
 - **运行环境提醒**：VM 中没有装 `openssh-server`；本轮是通过 VMware `vmrun` guest 操作通道以 `starry` 身份执行命令、用 `copyFileFromGuestToHost` 取日志的。
+- **C2 完成（2026-12-20）**：SMB 服务已在 iPad 真机跑通。
+  - 部署布局：可执行文件和 98 个 dylib 放在 `/usr/local/samba/{bin,lib}`；数据目录 `/var/mobile/Media/EchoDrive/.system/samba/{private,lock,state,cache,log,run,ncalrpc}`；共享目录 `/var/mobile/Media/EchoDrive/Public`；配置 `/var/mobile/Media/EchoDrive/.system/samba/smb.conf`（模板见 `config/samba/smb.conf`）。
+  - **关键发现**：iOS 12 沙盒会阻止从 `/var/...` 对可执行文件做 mmap（`dyld: ... file system sandbox blocked mmap()`）；必须把 bin/lib 放到 `/usr/local/samba`（rootfs 可写）才能加载。`/usr/lib`、`/Library/TweakInject` 等也能加载，`/var` 下的路径不行。
+  - Samba 用户：`mobile`（uid 501），passdb 在 private 目录；`smbpasswd -s -c <conf> -a mobile` 创建。密码不写入仓库。
+  - 启动：`/usr/local/samba/bin/smbd -D -s /var/mobile/Media/EchoDrive/.system/samba/smb.conf`。
+  - 验证结果：Windows `net use \\192.168.137.240\Public /user:mobile <密码>` 成功；协商 **SMB3_11**、NTLMv2；写入/读取/建目录/删除均成功，文件属主 `mobile:mobile`；`server min protocol = SMB2_02`、`guest ok = no`、`map to guest = never`、`restrict anonymous = 2`；`interfaces = en0` + `bind interfaces only = yes` 仅监听 Wi-Fi。
+  - 备注：强制 `server max protocol = SMB2` 时 Windows 11 的 negotiate 被 Samba 4.10 拒绝（INVALID_PARAMETER，SMB3.1.1 negotiate 上下文兼容性问题）；默认配置 SMB3_11 正常。smbd 目前是手工启动，重启 iPad 后不会自动起来；LaunchDaemon/自动管理留给阶段 D 的 EchoDrive Daemon。`testparm` 目标未构建。
+- **C2 重新部署步骤**：`scp build/echodrive-samba-4.10.18-ios.tar.gz root@192.168.137.240:/tmp/` → `tar xzf` → 把 `ios-package/{bin,lib}` 放到 `/usr/local/samba/` → 上传 `config/samba/smb.conf` → `smbpasswd -s -c <conf> -a mobile`（交互式）→ `smbd -D -s <conf>`。
 - **iOS 兼容补丁 0006**：`source3/wscript` 用 `sys.platform`（Linux 构建宿主）判断目标 OS，把 iOS 目标误定义为 `LINUX`，导致 `sysquotas_linux.c` 等 Linux 专属代码被编入。补丁在交叉编译时用编译器预定义宏探测目标 OS（Apple → `darwin`）。另外默认参数新增 `--without-quotas`、`--without-sendfile-support`，进一步隔离宿主机差异。
 - **iOS 兼容补丁 0004/0005**：`source3/wscript` 在交叉构建时跳过 `yp_get_default_domain` 检测（clang 隐式声明会让它误判，进而误定义 `HAVE_NETGROUP`，`access.c`、`source3/lib/util.c` 的 NIS/YP 代码因此编不过）；`source3/lib/util.c` 的 `smb_panic_s3()` 里另一个 `system()` 也按 fault.c 的方式在 iOS 上整块编掉。补丁 0004/0005 已入库。
 - **iOS 兼容补丁 0003**：`lib/util/access.c` 在 `HAVE_NETGROUP` 下调用 `yp_get_default_domain()`，但 iOS SDK 没有 `rpcsvc/ypclnt.h`/YP 客户端 API（configure 的 `CHECK_FUNCS_IN` 放过了隐式声明，误置 `HAVE_NETGROUP`）。补丁在 iOS 目标上将该调用改为 `mydomain = NULL`，保留 `innetgr()`。补丁文件 `smb/patches/samba-4.10.18-0003-ios-no-yp-client.patch`。
