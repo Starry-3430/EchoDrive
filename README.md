@@ -4,7 +4,7 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A（73/73）与阶段 B 均已真机通过；阶段 C 已选定 Samba 4.10.18，交叉编译链路打通（host 工具 + configure + libtalloc，arm64 Mach-O），下一步构建 smbd**。
+当前进度：**阶段 A（73/73）、阶段 B 通过；阶段 C 完成（Samba 4.10.18 arm64 交叉编译、iPad 真机 SMB2/SMB3、LaunchDaemon 自启）；阶段 D（EchoDrive Daemon 管理服务）与阶段 E（远程访问）尚未开始**。
 
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
@@ -31,32 +31,30 @@
 ```
 EchoDrive/
 ├── Makefile                 Theos 构建入口（只在 Ubuntu 上跑）
-├── include/
-│   ├── echodrive.h          公共类型、状态码、版本
-│   ├── ed_path.h            纯字符串路径逻辑（可移植）
-│   ├── ed_log.h             分级日志
-│   ├── ed_fs.h              文件系统层
-│   ├── ed_net.h             TCP 层
-│   └── ed_sys.h             系统信息层
-├── daemon/
-│   ├── main.c               System Test 运行器 + --serve 回显服务
-│   ├── path.c               路径归一化 / 拼接 / 根目录约束
-│   ├── fs.c                 statfs、lstat、readdir、resolve_under
-│   ├── net.c                socket / bind / listen / accept / send / recv
-│   ├── sysinfo.c            uname、sysctlbyname、getrusage、getpwuid_r
-│   └── logger.c             日志
-├── tests/
-│   ├── host_headers.c       全部公共头文件的编译门禁
-│   ├── host_path_test.c     纯逻辑单元测试（41 项）
-│   └── run_host_tests.ps1   Windows 上的编译+运行脚本
+├── include/                 公共头文件（路径/日志/文件系统/网络/系统信息）
+├── daemon/                  EchoDrive 守护进程（System Test + --serve 回显服务）
+├── tests/                   头文件编译门禁与 41 项路径单元测试
+├── config/
+│   ├── samba/
+│   │   ├── smb.conf         iPad 上验证过的 Samba 配置
+│   │   ├── quota.conf       Public 共享显示容量（SHARE_QUOTA_GB）
+│   │   └── echodrive-dfree  Samba dfree command 脚本
+│   └── launchd/
+│       └── com.echodrive.smbd.plist   Samba 开机自启
+├── smb/
+│   ├── cross-answers-4.10.18-ios.txt  交叉 configure 答案
+│   └── patches/             Samba 4.10.18 的 iOS 兼容补丁（0001–0006）
 └── scripts/
-    ├── build.sh             make + ldid 签名
-    ├── deploy.sh            scp 到 iPad 并执行
-    ├── echo_client.py       阶段 B 的客户端验证
-    └── samba-probe.sh       阶段 C0 的 Samba 版本探测
+    ├── build.sh / deploy.sh / echo_client.py
+    ├── samba-probe.sh       原生版本与依赖探测
+    ├── samba-host-tools.sh  宿主编译 asn1_compile / compile_et
+    ├── samba-cross-probe.sh 交叉 configure（补丁、答案、LDFLAGS）
+    ├── samba-build.sh       构建 smbd/nmbd 等目标
+    ├── samba-package-ios.sh 打包 + install_name 改写 + ldid 签名
+    └── samba-flags.sh       公共 configure 参数
 ```
 
-`config/`、`packaging/` 故意还没建：阶段 A 不需要配置文件和 deb 打包，空目录只会制造"已经做了一半"的错觉。
+`packaging/` 仍未建（目前用 tarball 传递）；`build/` 与 `.theos/` 是构建产物，不入库。
 
 ---
 
@@ -215,17 +213,17 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 | `fs.c` / `net.c` / `sysinfo.c` 编译 | **已验证**：`fs.c` 需要 `<stdio.h>` 才能拿到 `rename()` 声明，已修 |
 | Theos 变量名（`_CFLAGS` / `_INSTALL_PATH`） | **已验证**：当前 Theos 版本接受 |
 | `scripts/*.sh` 可执行位 | **已修复**：exFAT 上提交时丢了权限位，index 内已改为 `100755` |
-| Samba 4.x | 未开始，且不在本阶段范围 |
+| Samba 4.x | **已验证**：4.10.18 arm64 交叉编译；iPad 上 SMB2/SMB3 读写、LaunchDaemon 自启（见 §13） |
 
-阶段 A 已经过 Ubuntu 交叉编译与 iPad 真机运行。构建过程中暴露并修复的两个问题（`fs.c` 缺 `<stdio.h>`、`build.sh` 对 `ldid` 路径的假设）都已进入 git 历史。仍未验证的是阶段 B 的持续服务行为，以及阶段 C 的 Samba 相关一切。
+阶段 A 已经过 Ubuntu 交叉编译与 iPad 真机运行。阶段 B、C 均已真机验证（SMB2/SMB3、LaunchDaemon 自启与 KeepAlive 重拉）；尚未做整机重启实测，阶段 D（EchoDrive Daemon 管理服务）与阶段 E（远程访问）未开始。
 
 ---
 
 ## 11. 下一步
 
-1. 阶段 C0：Ubuntu 上运行 `./scripts/samba-probe.sh`，对 4.10.18 与 4.11.17 探测宿主 Python 兼容性、可用 configure 选项与缺失依赖。
-2. 依据结果选定版本，先交叉编译最小子项目（如 `lib/talloc`），再扩到 `smbd`。
-3. Samba 跑通前不要动 iPad 的越狱环境；也不要安装 apt 里的 Samba 3.5.15。
+1. 阶段 C 收尾（可选）：整机重启验证开机自启；按需设置 `SHARE_QUOTA_GB`（当前 0 = 显示真实卷，仅显示层，不是硬限额）；评估是否需要 nmbd/NetBIOS 浏览。
+2. 阶段 D：把 EchoDrive Daemon 扩展到 Samba 服务管理（启动/停止/状态、配置校验、日志），接管目前独立的 `com.echodrive.smbd` LaunchDaemon。
+3. 阶段 E：远程访问（优先 VPN，不要把 445 端口暴露到公网）、凭据与备份策略。
 
 ---
 
