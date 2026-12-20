@@ -6,6 +6,8 @@
 
 当前进度：**阶段 A（73/73）、阶段 B、C 通过；阶段 D 完成（EchoDrive Daemon 看门狗 + launchd 自启，`echodrive --daemon` 托管 smbd）；阶段 E（远程访问）尚未开始**。
 
+> 当前版本：**v0.2.0-phaseD（实验性预发布）**，发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
 - 内核/机器：Darwin 18.7.0，arm64，`uname` 正常
@@ -275,7 +277,7 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
 - **C2 重新部署步骤**：`scp build/echodrive-samba-4.10.18-ios.tar.gz root@192.168.137.240:/tmp/` → `tar xzf` → 把 `ios-package/{bin,lib}` 放到 `/usr/local/samba/` → 上传 `config/samba/smb.conf` → `smbpasswd -s -c <conf> -a mobile`（交互式）→ 用 `./scripts/deploy-daemon.sh` 安装 EchoDrive Daemon 与 `com.echodrive.daemon`（见 §14）。
 - **开机自启（LaunchDaemon）**：阶段 C 曾用 `com.echodrive.smbd` 直接托管 smbd；阶段 D 起改为 `com.echodrive.daemon`（`echodrive --daemon`），由 daemon 启动并看门狗 smbd，旧的 `com.echodrive.smbd` 已卸载并从仓库删除。详见 §14。过程中确认：launchd 直接拉起的进程已是 session leader，普通 `smbd -F` 会在 `become_daemon()` 的 `setsid()` 失败（`Failed to create session, error code 1`），因此 daemon 启动 smbd 时使用 `--no-process-group`。
 - **自启验证**：`launchctl list` 显示 `com.echodrive.daemon`；杀 smbd、杀 daemon、SIGHUP 均按 §14 的预期恢复。未做整机重启（unc0ver 半越狱重启后需重新越狱）；未改动 Koishi 的 `com.zia.daemon`。
-- **修改 SMB 口令**（仅影响 Samba，不影响 SSH/系统 `alpine`）：`/usr/local/samba/bin/smbpasswd -c /var/mobile/Media/EchoDrive/.system/samba/smb.conf mobile`（root 下提示输入新口令两次，无需旧口令）；非交互 `printf 'pw\npw\n' | /usr/local/samba/bin/smbpasswd -s -c <conf> mobile`；可用 `pdbedit -s <conf> -L` 查看用户。口令存于 `private/passdb.tdb`（NTLM 哈希），与 `/etc/master.passwd` 无关。
+- **修改 SMB 口令**（仅影响 Samba，不影响 SSH/系统登录口令）：`/usr/local/samba/bin/smbpasswd -c /var/mobile/Media/EchoDrive/.system/samba/smb.conf mobile`（root 下提示输入新口令两次，无需旧口令）；非交互 `printf 'pw\npw\n' | /usr/local/samba/bin/smbpasswd -s -c <conf> mobile`；可用 `pdbedit -s <conf> -L` 查看用户。口令存于 `private/passdb.tdb`（NTLM 哈希），与 `/etc/master.passwd` 无关。
   - 注意：改口令**不会**使已建立的 SMB 会话失效（旧会话仍是已认证状态）。如需立即踢掉旧会话，在 iPad 上 `killall smbd`（约 5 秒后 EchoDrive Daemon 重新拉起），然后让客户端重连。
   - 匿名/guest 测试（impacket 新会话）：匿名 SMB2 会话建立成功（Samba 默认行为），但访问 Public 返回 `STATUS_ACCESS_DENIED`；`guest` 空口令登录被拒（`STATUS_LOGON_FAILURE`）。Windows 资源管理器不弹口令通常是因为已有 `net use` 会话被复用，并非匿名访问。
 - **共享容量显示（dfree command，2026-12-20）**：
@@ -330,3 +332,11 @@ IPAD_HOST=192.168.137.240 ./scripts/deploy-daemon.sh
 - `kill -HUP <daemon>`：立即重启 smbd（`SIGHUP received; restarting smbd`）。
 - 445 端口正常；impacket 匿名 SMB2.1 会话建立成功、访问 Public 仍被拒绝；`com.echodrive.smbd` 已不在 launchd 列表中。
 - 未做整机重启：这台 iPad 使用 unc0ver 半越狱，重启后需要重新越狱；LaunchDaemon 的 RunAtLoad/KeepAlive 已配置，重新越狱后由 launchd 加载。
+
+---
+
+## 15. 许可与 Samba 源代码
+
+- EchoDrive 自身代码采用 MIT 许可（见 `LICENSE`）。
+- `smb/patches/` 是对 Samba 4.10.18 的修改，按 Samba 的 GPLv3 授权；Samba 源码不随本仓库分发，构建脚本从 https://download.samba.org/pub/samba/stable/ 获取对应版本并应用这些补丁。
+- 本仓库不包含 Samba 二进制；发布说明中也不附带预编译包。
