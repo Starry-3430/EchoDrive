@@ -62,6 +62,19 @@ else
 fi
 say "  workdir : $PROBE_DIR"
 say ""
+say "available python interpreters:"
+for cand in python3 python3.9 python3.10 python3.11 python3.12 python3.13 python3.14; do
+    if command -v "$cand" >/dev/null 2>&1; then
+        cver=$("$cand" --version 2>&1)
+        if "$cand" -c 'import imp' >/dev/null 2>&1; then
+            cimp="imp ok"
+        else
+            cimp="no imp"
+        fi
+        say "  $cand -> $cver ($cimp)"
+    fi
+done
+say ""
 
 for ver in $VERSIONS; do
     hr
@@ -105,7 +118,11 @@ for ver in $VERSIONS; do
         say "  configure --help : OK"
     else
         say "  configure --help : FAILED"
-        sed -n '1,10p' "$help" | sed 's/^/    /'
+        tail -n 6 "$help" | sed 's/^/    /'
+        if grep -q "No module named 'imp'" "$help"; then
+            say "    -> bundled waf needs the 'imp' module, removed in Python 3.12"
+            say "    -> rerun with an older interpreter: PYTHON=python3.10 ./scripts/samba-probe.sh"
+        fi
         printf 'Samba %s: configure --help failed (host python?)\n' "$ver" >> "$SUMMARY"
         continue
     fi
@@ -137,7 +154,7 @@ for ver in $VERSIONS; do
         printf 'Samba %s: native configure OK (--without-ad-dc --disable-python)\n' "$ver" >> "$SUMMARY"
     else
         say "    FAILED - missing dependency or host python issue:"
-        grep -iE 'error|not found|missing|requires' "$clog" | tail -n 10 | sed 's/^/      /'
+        tail -n 8 "$clog" | sed 's/^/      /'
         printf 'Samba %s: native configure FAILED (see %s)\n' "$ver" "$clog" >> "$SUMMARY"
     fi
 done

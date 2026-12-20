@@ -4,7 +4,7 @@
 
 把一台 iPad 4（iPad4,1 / iOS 12.5.8 / arm64）当作个人网盘服务端。
 
-当前进度：**阶段 A（73/73）与阶段 B（局域网回显服务）均已真机通过，下一步是阶段 C0 的 Samba 版本探测**。Samba 移植尚未开始。
+当前进度：**阶段 A（73/73）与阶段 B（局域网回显服务）均已真机通过；阶段 C0 探针确认旧版 waf 与宿主 Python 3.14 不兼容，需要 ≤3.11 的 Python**。Samba 移植尚未开始。
 
 真机基线（2026-12-20，iPad4,1 / iOS 12.5.8，以 `mobile` 身份运行）：
 
@@ -237,3 +237,10 @@ python scripts/echo_client.py 192.168.1.115 48080 --rounds 5
   - 所有文本文件必须保持 LF（`.gitattributes` 已强制）
   - 建议后续把仓库放到 NTFS 分区，避免上面的坑
 - Theos 的 `make` 依赖 mtime，VMware 共享目录（hgfs）上增量编译不可靠，用 git 同步或 scp 更稳。
+---
+
+## 13. 阶段 C 进展
+
+- **C0（2026-12-20）**：下载了 `samba-4.10.18.tar.gz`（sha256 `7dcfc2aa…`）与 `samba-4.11.17.tar.gz`（sha256 `15167da1…`）。两者自带的 waf 2.0.17 在 `waflib/Context.py` 里 `import imp`，而 Ubuntu 26.04 的宿主 Python 3.14.4 已移除 `imp`（3.12 起），所以两个版本都在加载 waf 这一步失败。
+- **结论**：换宿主 Python 到 3.10（仍带 `imp` 与 `distutils`，Samba 4.10 发布时正值 Python 3.7/3.8）。目标端不受影响：`--disable-python` 后 iPad 上不需要 Python。
+- **下一步**：用 `PYTHON=python3.10 ./scripts/samba-probe.sh` 重跑，看 4.10.18 能否原生 configure 通过（4.11 预计会卡在 GnuTLS）。
